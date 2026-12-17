@@ -378,9 +378,9 @@ export async function seedDemoWorld(
         expr: routine.scheduleExpr,
         display: routine.scheduleDisplay,
       }),
-      state: 'active',
+      state: routine.paused ? 'paused' : 'active',
       enabled: true,
-      paused: false,
+      paused: routine.paused ?? false,
       lastStatus: 'ok',
       lastOutput: routine.lastOutput,
       lastRunAt: now - (idx + 1) * 7_200_000,
@@ -405,10 +405,13 @@ export async function seedDemoWorld(
   await guard.bulkPutRows(ctx, 'cronJobs', cronRows);
   await guard.bulkPutRows(ctx, 'inboxItems', inboxRows);
 
-  // 7. Kanban Boards & Tasks (2 boards, 8 tasks per preset)
+  // 7. Kanban Boards & Tasks
   const kanbanRows: KanbanTaskRow[] = [];
   for (const board of preset.boards) {
     board.tasks.forEach((task, idx) => {
+      const progressTotal = task.progressTotal ?? 3;
+      const progressDone =
+        task.progressDone ?? (task.status === 'done' ? progressTotal : task.running ? 1 : 0);
       kanbanRows.push({
         serverId: preset.id,
         boardSlug: board.slug,
@@ -422,8 +425,8 @@ export async function seedDemoWorld(
         currentRunId: task.running ? 100 + idx : undefined,
         currentRunStartedAt: task.running ? now - 90_000 : undefined,
         commentCount: 1,
-        progressDone: task.status === 'done' ? 3 : task.running ? 1 : 0,
-        progressTotal: 3,
+        progressDone,
+        progressTotal,
         createdAt: now - (idx + 1) * 86_400_000,
         completedAt: task.status === 'done' ? now - 3_600_000 : undefined,
         updatedAt: now - idx * 60_000,

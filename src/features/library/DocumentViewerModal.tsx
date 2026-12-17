@@ -1,6 +1,7 @@
+import { useStore } from '@nanostores/react';
 import DOMPurify from 'dompurify';
-import { Code2, Copy, Download, Eye, FileText } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Code2, Copy, Download, Eye, FileText, Loader2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
@@ -13,7 +14,13 @@ import {
   DialogTitle,
   showToast,
 } from '@/components/ui';
+import { tenantGuard } from '@/lib/db/tenant-guard';
+import {
+  extractGatewayMediaPath,
+  loadOrFetchGatewayFileText,
+} from '@/lib/security/media-cache';
 import { cn } from '@/lib/utils/cn';
+import { $activeServer } from '@/store';
 
 export interface DocumentViewerModalProps {
   open: boolean;
@@ -21,6 +28,7 @@ export interface DocumentViewerModalProps {
   title: string;
   pathOrUrl: string;
   content: string;
+  profileName?: string;
 }
 
 export function DocumentViewerModal({
@@ -29,24 +37,74 @@ export function DocumentViewerModal({
   title,
   pathOrUrl,
   content,
+  profileName = 'default',
 }: DocumentViewerModalProps) {
+  const activeServer = useStore($activeServer);
   const isMarkdown = /\.(?:md|markdown)$/i.test(pathOrUrl) || /\.(?:md|markdown)$/i.test(title);
   const [mode, setMode] = useState<'rendered' | 'source'>(isMarkdown ? 'rendered' : 'source');
+  const [cachedDoc, setCachedDoc] = useState<{
+    readonly key: string;
+    readonly text: string | null;
+  } | null>(null);
 
-  const safeContent = useMemo(() => DOMPurify.sanitize(content), [content]);
+  const gatewayTarget = useMemo(() => {
+    if (!open || content || !activeServer || activeServer.isDemo) {
+      return null;
+    }
+    return extractGatewayMediaPath(pathOrUrl, activeServer.baseUrl);
+  }, [activeServer, content, open, pathOrUrl]);
+
+  const gatewayRequestKey =
+    gatewayTarget && activeServer
+      ? `${activeServer.id}:${gatewayTarget.profile ?? profileName}:${gatewayTarget.path}`
+      : null;
+
+  useEffect(() => {
+    if (!gatewayTarget || !activeServer || !gatewayRequestKey) {
+      return;
+    }
+    const ctx = tenantGuard.getCurrentContext();
+    if (!ctx || ctx.serverId !== activeServer.id) return;
+
+    let cancelled = false;
+    void loadOrFetchGatewayFileText(
+      activeServer,
+      ctx,
+      gatewayTarget.profile ?? profileName,
+      gatewayTarget.path,
+    )
+      .then((loaded) => {
+        if (cancelled || tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
+        setCachedDoc({ key: gatewayRequestKey, text: loaded.dataUrlOrText });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCachedDoc({ key: gatewayRequestKey, text: null });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeServer, gatewayRequestKey, gatewayTarget, profileName]);
+
+  const matchedDoc = gatewayRequestKey && cachedDoc?.key === gatewayRequestKey ? cachedDoc : null;
+  const loadingContent = Boolean(gatewayRequestKey && matchedDoc === null);
+  const effectiveContent = content || matchedDoc?.text || '';
+  const safeContent = useMemo(() => DOMPurify.sanitize(effectiveContent), [effectiveContent]);
 
   const formattedJson = useMemo(() => {
-    if (!/\.json$/i.test(pathOrUrl) && !/\.json$/i.test(title)) return content;
+    if (!/\.json$/i.test(pathOrUrl) && !/\.json$/i.test(title)) return effectiveContent;
     try {
-      return JSON.stringify(JSON.parse(content), null, 2);
+      return JSON.stringify(JSON.parse(effectiveContent), null, 2);
     } catch {
-      return content;
+      return effectiveContent;
     }
-  }, [content, pathOrUrl, title]);
+  }, [effectiveContent, pathOrUrl, title]);
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(content);
+      await navigator.clipboard.writeText(effectiveContent);
       showToast({ title: 'Copied document content', variant: 'success' });
     } catch {
       showToast({ title: 'Clipboard unavailable', variant: 'warning' });
@@ -54,7 +112,7 @@ export function DocumentViewerModal({
   };
 
   const handleDownload = () => {
-    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const blob = new Blob([effectiveContent], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -125,13 +183,18 @@ export function DocumentViewerModal({
         </div>
 
         <div className="min-h-[260px] flex-1 overflow-y-auto rounded-[var(--muse-radius-lg)] border border-[var(--muse-border)] bg-[var(--muse-bg)] p-5">
-          {mode === 'rendered' && isMarkdown ? (
+          {loadingContent && !effectiveContent ? (
+            <div className="flex min-h-[200px] items-center justify-center gap-2 text-sm text-[var(--muse-text-secondary)]">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              <span>Loading document…</span>
+            </div>
+          ) : mode === 'rendered' && isMarkdown ? (
             <article className="prose prose-sm max-w-none dark:prose-invert prose-headings:text-[var(--muse-text-primary)] prose-p:text-[var(--muse-text-secondary)] prose-a:text-[var(--brand-violet-500)] prose-code:text-[var(--muse-text-primary)]">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{safeContent}</ReactMarkdown>
             </article>
           ) : (
             <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-[var(--muse-text-primary)]">
-              {mode === 'rendered' ? formattedJson : content}
+              {mode === 'rendered' ? formattedJson : effectiveContent}
             </pre>
           )}
         </div>

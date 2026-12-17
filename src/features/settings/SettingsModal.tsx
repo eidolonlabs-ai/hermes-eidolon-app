@@ -79,6 +79,7 @@ const DEMO_WORLD_OPTIONS: readonly { id: DemoServerId; label: string }[] = [
   { id: 'demo-strategy', label: 'Eidolon Strategy & Science' },
   { id: 'demo-muses', label: 'The Lim & Creative Studio' },
   { id: 'demo-circle', label: 'Eidolon Inner Circle' },
+  { id: 'demo-arx', label: 'Arx Software Factory' },
 ];
 
 const TIMEOUT_OPTIONS: readonly { ms: AppLockTimeoutMs; label: string }[] = [

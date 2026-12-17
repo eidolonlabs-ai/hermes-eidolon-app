@@ -106,6 +106,7 @@ async function refreshConversationsFromDb(): Promise<ConversationRow[]> {
   const ctx = tenantGuard.getCurrentContext();
   if (!ctx) return [];
   const all = await tenantGuard.listRows<'conversations', ConversationRow>(ctx, 'conversations');
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
   $conversations.set(all.filter((c) => !c.archived));
   $archivedConversations.set(
     all.filter((c) => c.archived).toSorted((a, b) => b.updatedAt - a.updatedAt),
@@ -117,6 +118,7 @@ async function refreshDraftsFromDb(): Promise<void> {
   const ctx = tenantGuard.getCurrentContext();
   if (!ctx) return;
   const rows = await tenantGuard.listRows<'drafts', DraftRow>(ctx, 'drafts');
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
   const map: Record<string, string> = {};
   for (const row of rows) {
     map[conversationMapKey(row.profileName, row.conversationKey)] = row.text;
@@ -134,6 +136,7 @@ async function loadMessagesForConversation(
     .where('[serverId+profileName+conversationKey]')
     .equals([ctx.serverId, profileName, sessionKey])
     .toArray();
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
   const sorted = rows.toSorted((a, b) => a.createdAt - b.createdAt);
   const key = conversationMapKey(profileName, sessionKey);
   $messagesByConversation.set({
@@ -149,7 +152,9 @@ export async function loadConversations(): Promise<ConversationRow[]> {
   if (!server || !ctx) return [];
 
   await refreshConversationsFromDb();
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
   await refreshDraftsFromDb();
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
 
   if (server.isDemo) {
     return $conversations.get();
@@ -160,6 +165,7 @@ export async function loadConversations(): Promise<ConversationRow[]> {
       includeArchived: true,
       limit: 100,
     });
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
     const rows: ConversationRow[] = [];
     for (const s of remote) {
       const key = resolveSessionKey(s);
@@ -185,12 +191,14 @@ export async function loadConversations(): Promise<ConversationRow[]> {
 
     if (rows.length > 0) {
       await tenantGuard.bulkPutRows(ctx, 'conversations', rows);
+      if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
       await refreshConversationsFromDb();
     }
   } catch {
     // Keep cached conversations when offline
   }
 
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
   return $conversations.get();
 }
 
@@ -284,6 +292,7 @@ async function syncRemoteMessages(
       }
       await hermesDb.messages.bulkPut(rows);
     });
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
     await loadMessagesForConversation(profileName, sessionKey);
   } catch {
     // Keep local cached messages when offline or endpoint unavailable

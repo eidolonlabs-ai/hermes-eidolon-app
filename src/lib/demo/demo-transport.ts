@@ -82,6 +82,18 @@ function buildPersonaReply(companion: DemoCompanionSpec, userPrompt: string): st
       return `YES!! "${topicSnippet}" is officially on the Saturday hype list! Let's break off the smallest fun piece first and celebrate the win loud.`;
     case 'alice':
       return `Well darlin', "${topicSnippet}" sounds right up our alley. Let's take it step by step—like a slow Hayes Valley coffee walk before the marine fog lifts.`;
+    case 'arx':
+      return `Factory check on "${topicSnippet}":\n\n1. **Pipeline state:** \`RD-TRAJ-RUN\` is actively scoring 30 trajectories on Runner (3/5), \`DUAL-REVIEW\` is auditing the sandbox memo (2/4), \`RETRO-ROLES-FALLBACK-Q2\` passed 84/84 role tests + 2,711 suite, and \`DISCUSS: Card size\` is awaiting your staging-split call.\n2. **Next move:** I can stage this via \`R&D Lab Candidates\` or Architect first so Runner, QA, and Retro stay strictly in lane.`;
+    case 'factory-architect':
+      return `Boundary read on "${topicSnippet}" (spec lane — no app code):\n\n- **Contract & Invariant:** Pin the rule-gate schema (\`SPEC-RULE-GATE\`) and skill-prompt regression bounds (\`RETRO-SKILL-DRIFT\`) before touching any branch.\n- **Card Scope:** Keep each build card ≤ 3 acceptance areas so Runner has falsifiable acceptance criteria and low QA bounce-back risk.`;
+    case 'factory-runner':
+      return `Build lane update on "${topicSnippet}":\n\n1. **RED proof:** Reproduce the exact failure on base commit first.\n2. **Minimal fix:** Keep the diff surgical to one Kanban card (like \`RD-TRAJ-BUILD\`'s 34 stubbed tests or \`RETRO-ROLES-FALLBACK\`'s \`-R1\` canary fix), then attach deterministic test logs for \`factory-qa\`.`;
+    case 'factory-qa':
+      return `Cross-vendor QA read on "${topicSnippet}" (non-implementing verification lane):\n\n- **SAFETY check:** Verify zero cross-role \`fallback_providers\` vendor overlap, tenant leaks, or unbound profile reads.\n- **LIVENESS check:** Confirm no regressions across the 2,711-test suite, then emit binary \`PASS\`/\`FAIL\` backed by \`review.md\` and \`review.json\`.`;
+    case 'rd-scout':
+      return `R&D Scout signal on "${topicSnippet}" (proposal-only):\n\n- **Hypothesis:** Auto-file as a \`Target: factory\` candidate in \`R&D Lab Candidates\` (\`Triage\`) with a 1-day prototype scope and explicit kill metric.\n- **Evidence note:** Even honest negative results like \`P-006\` (0/230) and \`RD-TRAJ-RUN\` (AUROC < 0.70 \`REJECT\`) sharpen follow-ups like \`P-010\` and factory telemetry.`;
+    case 'retro-panel':
+      return `Blind retro read on "${topicSnippet}":\n\n- **7-day baseline:** 71.4% first-pass QA rate, 12.1m median build, $1.27 median cost, 0 \`MANUAL\` interventions.\n- **Process lens:** Patch guidance-only skill prompts directly and stage code/config fixes as bounded \`RETRO-*\` cards (like \`RETRO-ROLES-FALLBACK\` and \`RETRO-SKILL-DRIFT\`).`;
     default:
       return promptLower.includes('status')
         ? `Everything in ${companion.displayName}'s workspace is healthy and synced offline.`
@@ -133,9 +145,11 @@ export class DemoTransport {
 
     // Simulated tool call
     const toolName =
-      companion.personaSlug === 'atlas'
+      companion.personaSlug === 'atlas' ||
+      companion.personaSlug === 'factory-runner' ||
+      companion.personaSlug === 'factory-qa'
         ? 'terminal'
-        : companion.personaSlug === 'lyra'
+        : companion.personaSlug === 'lyra' || companion.personaSlug === 'factory-architect'
           ? 'read_notes'
           : 'memory_lookup';
     const toolContext = `Checking ${companion.displayName}'s recent notes`;

@@ -56,6 +56,7 @@ export async function loadPendingDecisions(): Promise<PendingDecisionDto[]> {
     ctx,
     'pendingDecisions',
   );
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
   const dtos = rows.toSorted((a, b) => b.createdAt - a.createdAt).map(rowToDecisionDto);
   $pendingDecisions.set(dtos);
   return dtos;

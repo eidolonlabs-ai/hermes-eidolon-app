@@ -1,3 +1,4 @@
+import { useStore } from '@nanostores/react';
 import DOMPurify from 'dompurify';
 import {
   AlertTriangle,
@@ -28,6 +29,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui';
+import { tenantGuard } from '@/lib/db/tenant-guard';
+import {
+  extractGatewayMediaPath,
+  loadOrFetchGatewayMediaDataUrl,
+} from '@/lib/security/media-cache';
 import {
   fetchOffOriginImage,
   inspectUntrustedLink,
@@ -35,10 +41,12 @@ import {
   type LinkSafetyCheck,
 } from '@/lib/security/remote-content-policy';
 import { cn } from '@/lib/utils/cn';
+import { $activeServer } from '@/store';
 
 export interface EditorialMarkdownProps {
   content: string;
   serverBaseUrl?: string | null;
+  profileName?: string;
   className?: string;
 }
 
@@ -80,15 +88,64 @@ interface TapToLoadImageProps {
   src: string;
   alt: string;
   serverBaseUrl?: string | null;
+  profileName?: string;
 }
 
-function SafeMarkdownImage({ src, alt, serverBaseUrl }: TapToLoadImageProps) {
+function SafeMarkdownImage({ src, alt, serverBaseUrl, profileName }: TapToLoadImageProps) {
+  const activeServer = useStore($activeServer);
   const isLocalDemoAsset = src.startsWith('/demo/') || src.startsWith('/icons/');
-  const autoLoad = isLocalDemoAsset || shouldAutoLoadImage(src, serverBaseUrl);
+  const gatewayTarget = useMemo(
+    () =>
+      activeServer && !activeServer.isDemo
+        ? extractGatewayMediaPath(src, serverBaseUrl ?? activeServer.baseUrl)
+        : null,
+    [activeServer, serverBaseUrl, src],
+  );
+  const autoLoad =
+    isLocalDemoAsset || (!gatewayTarget && shouldAutoLoadImage(src, serverBaseUrl));
 
+  const [gatewayState, setGatewayState] = useState<{
+    readonly key: string;
+    readonly url?: string;
+    readonly error?: string;
+  } | null>(null);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const gatewayRequestKey =
+    gatewayTarget && activeServer && !activeServer.isDemo
+      ? `${activeServer.id}:${gatewayTarget.profile ?? profileName ?? 'default'}:${gatewayTarget.path}`
+      : null;
+
+  useEffect(() => {
+    if (!gatewayTarget || !activeServer || activeServer.isDemo || !gatewayRequestKey) {
+      return;
+    }
+    const ctx = tenantGuard.getCurrentContext();
+    if (!ctx || ctx.serverId !== activeServer.id) return;
+
+    let cancelled = false;
+    const targetProfile = gatewayTarget.profile ?? profileName ?? 'default';
+
+    void loadOrFetchGatewayMediaDataUrl(activeServer, ctx, targetProfile, gatewayTarget.path)
+      .then((cached) => {
+        if (cancelled) return;
+        if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
+        setGatewayState({ key: gatewayRequestKey, url: cached.dataUrlOrText });
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        setGatewayState({
+          key: gatewayRequestKey,
+          error: err instanceof Error ? err.message : 'Unable to load server image.',
+        });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeServer, gatewayRequestKey, gatewayTarget, profileName]);
 
   useEffect(() => {
     return () => {
@@ -97,6 +154,36 @@ function SafeMarkdownImage({ src, alt, serverBaseUrl }: TapToLoadImageProps) {
       }
     };
   }, [blobUrl]);
+
+  if (gatewayTarget && gatewayRequestKey) {
+    const matched = gatewayState?.key === gatewayRequestKey ? gatewayState : null;
+    if (matched?.url) {
+      return (
+        <img
+          src={matched.url}
+          alt={alt}
+          loading="lazy"
+          className="my-2 max-h-96 max-w-full rounded-[var(--muse-radius-md)] border border-[var(--muse-border)] object-contain"
+        />
+      );
+    }
+    const gatewayLoading = matched === null;
+    return (
+      <span className="my-2 inline-flex items-center gap-2 rounded-[var(--muse-radius-md)] border border-[var(--muse-border)] bg-[var(--muse-card)] px-3 py-2 text-xs text-[var(--muse-text-secondary)]">
+        {gatewayLoading ? (
+          <>
+            <Loader2 className="h-4 w-4 animate-spin text-[var(--brand-violet-500)]" aria-hidden="true" />
+            <span>Loading server image…</span>
+          </>
+        ) : (
+          <>
+            <ImageIcon className="h-4 w-4 text-[var(--muse-text-muted)]" aria-hidden="true" />
+            <span>{matched.error ?? (alt || gatewayTarget.path)}</span>
+          </>
+        )}
+      </span>
+    );
+  }
 
   if (autoLoad) {
     return (
@@ -126,6 +213,9 @@ function SafeMarkdownImage({ src, alt, serverBaseUrl }: TapToLoadImageProps) {
     try {
       const result = await fetchOffOriginImage(src);
       const nextUrl = URL.createObjectURL(result.blob);
+      if (activeServer) {
+        tenantGuard.registerObjectUrl(activeServer.id, nextUrl);
+      }
       setBlobUrl(nextUrl);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load external image.');
@@ -215,6 +305,7 @@ function CopyableCodeBlock({ children }: CodeBlockProps) {
 export function EditorialMarkdown({
   content,
   serverBaseUrl,
+  profileName,
   className,
 }: EditorialMarkdownProps) {
   const [pendingLink, setPendingLink] = useState<LinkSafetyCheck | null>(null);
@@ -281,7 +372,14 @@ export function EditorialMarkdown({
       },
       img({ src, alt }: ComponentPropsWithoutRef<'img'>) {
         if (!src) return null;
-        return <SafeMarkdownImage src={src} alt={alt ?? ''} serverBaseUrl={serverBaseUrl} />;
+        return (
+          <SafeMarkdownImage
+            src={src}
+            alt={alt ?? ''}
+            serverBaseUrl={serverBaseUrl}
+            profileName={profileName}
+          />
+        );
       },
       pre({ children }: ComponentPropsWithoutRef<'pre'>) {
         return <CopyableCodeBlock>{children}</CopyableCodeBlock>;
@@ -351,7 +449,7 @@ export function EditorialMarkdown({
         return <p className="my-2 leading-relaxed first:mt-0 last:mb-0">{children}</p>;
       },
     }),
-    [serverBaseUrl],
+    [profileName, serverBaseUrl],
   );
 
   return (

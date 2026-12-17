@@ -14,6 +14,7 @@ export const DEMO_SERVER_IDS = [
   'demo-strategy',
   'demo-muses',
   'demo-circle',
+  'demo-arx',
 ] as const;
 
 export type DemoServerId = (typeof DEMO_SERVER_IDS)[number];
@@ -228,6 +229,13 @@ export class TenantGuard {
     }
     this.objectUrlsByServer.delete(serverId);
     return count;
+  }
+
+  /**
+   * Alias for `revokeServerObjectUrls`, used on server switches and tenant purges.
+   */
+  revokeObjectUrlsForServer(serverId: string): number {
+    return this.revokeServerObjectUrls(serverId);
   }
 
   /**

@@ -49,6 +49,7 @@ export async function loadWorkData(): Promise<void> {
       tenantGuard.listRows<'cronJobs', CronJobRow>(ctx, 'cronJobs'),
       tenantGuard.listRows<'inboxItems', InboxItemRow>(ctx, 'inboxItems'),
     ]);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
     $kanbanTasks.set(tasks);
     $cronJobs.set(jobs);
     $inboxItems.set(inbox.toSorted((a, b) => b.deliveredAt - a.deliveredAt));
@@ -61,6 +62,7 @@ export async function loadWorkData(): Promise<void> {
     tenantGuard.listRows<'cronJobs', CronJobRow>(ctx, 'cronJobs'),
     tenantGuard.listRows<'inboxItems', InboxItemRow>(ctx, 'inboxItems'),
   ]);
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
   $kanbanTasks.set(cachedTasks);
   $cronJobs.set(cachedJobs);
   $inboxItems.set(cachedInbox.toSorted((a, b) => b.deliveredAt - a.deliveredAt));
@@ -68,6 +70,7 @@ export async function loadWorkData(): Promise<void> {
   // Refresh from live REST endpoints
   try {
     const boardsResp = await hermesRestClient.listKanbanBoards(server);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
     $kanbanBoards.set(boardsResp.boards);
     const slug =
       boardsResp.current ??
@@ -77,6 +80,7 @@ export async function loadWorkData(): Promise<void> {
     $selectedBoardSlug.set(slug);
 
     const boardResp = await hermesRestClient.getKanbanBoard(server, slug);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
     const columns = normalizeKanbanBoardColumns(boardResp);
     const now = Date.now();
     const taskRows: KanbanTaskRow[] = columns.flatMap((col) =>
@@ -102,6 +106,7 @@ export async function loadWorkData(): Promise<void> {
       })),
     );
     await tenantGuard.bulkPutRows(ctx, 'kanbanTasks', taskRows);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
     $kanbanTasks.set(taskRows);
   } catch {
     // Kanban plugin optional on some servers
@@ -109,6 +114,7 @@ export async function loadWorkData(): Promise<void> {
 
   try {
     const jobs = await hermesRestClient.listCronJobs(server);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
     const now = Date.now();
     const jobRows: CronJobRow[] = jobs.map((j) => ({
       serverId: server.id,
@@ -129,6 +135,7 @@ export async function loadWorkData(): Promise<void> {
       updatedAt: now,
     }));
     await tenantGuard.bulkPutRows(ctx, 'cronJobs', jobRows);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
     $cronJobs.set(jobRows);
   } catch {
     // Keep cached cron jobs
@@ -143,6 +150,7 @@ export async function selectBoard(slug: string): Promise<void> {
 
   try {
     const boardResp = await hermesRestClient.getKanbanBoard(server, slug);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
     const columns = normalizeKanbanBoardColumns(boardResp);
     const now = Date.now();
     const taskRows: KanbanTaskRow[] = columns.flatMap((col) =>
@@ -164,6 +172,7 @@ export async function selectBoard(slug: string): Promise<void> {
     );
     await tenantGuard.bulkPutRows(ctx, 'kanbanTasks', taskRows);
     const allTasks = await tenantGuard.listRows<'kanbanTasks', KanbanTaskRow>(ctx, 'kanbanTasks');
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
     $kanbanTasks.set(allTasks);
   } catch {
     // Keep cached

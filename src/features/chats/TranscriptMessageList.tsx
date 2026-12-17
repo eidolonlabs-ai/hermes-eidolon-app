@@ -352,6 +352,7 @@ export function TranscriptMessageList({
                     <EditorialMarkdown
                       content={msg.content}
                       serverBaseUrl={activeServer?.baseUrl}
+                      profileName={profileName}
                     />
                   </div>
 
@@ -450,6 +451,7 @@ export function TranscriptMessageList({
                     <EditorialMarkdown
                       content={streamingText}
                       serverBaseUrl={activeServer?.baseUrl}
+                      profileName={profileName}
                     />
                   </div>
                 ) : null}

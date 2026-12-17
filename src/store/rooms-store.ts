@@ -149,6 +149,7 @@ export async function loadRooms(): Promise<RoomDto[]> {
 
   if (server.isDemo) {
     const convs = await tenantGuard.listRows<'conversations', ConversationRow>(ctx, 'conversations');
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
     const rooms = convs
       .filter((c) => c.isRoom && !c.archived)
       .toSorted((a, b) => b.updatedAt - a.updatedAt)
@@ -159,12 +160,15 @@ export async function loadRooms(): Promise<RoomDto[]> {
 
   try {
     const remoteRooms = await gatewaySocketPool.listRooms(server);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
     const activeRooms = remoteRooms.filter((r) => !r.disbanded_at);
     $rooms.set(activeRooms);
     await syncRoomsIntoConversations(server.id, activeRooms);
     return activeRooms;
   } catch {
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
     const convs = await tenantGuard.listRows<'conversations', ConversationRow>(ctx, 'conversations');
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
     const fallback = convs.filter((c) => c.isRoom).map(conversationToRoomDto);
     $rooms.set(fallback);
     return fallback;
@@ -180,6 +184,7 @@ async function syncLiveRoom(roomId: string): Promise<void> {
     const room = $rooms.get().find((r) => r.room_id === roomId);
     const ownerProfile = room?.profile ?? 'default';
     const socket = await gatewaySocketPool.ensureSocket(server, ownerProfile);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
     const [logRaw, stateRaw] = await Promise.all([
       socket.call('groups.log', { profile: ownerProfile, room_id: roomId, since_seq: 0, limit: 200 }),
       socket.call('groups.state', { profile: ownerProfile, room_id: roomId }),

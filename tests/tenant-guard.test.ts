@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HermesDatabase } from '../src/lib/db/database';
 import {
   RlsTenantViolationError,
@@ -7,6 +7,10 @@ import {
   TenantGuard,
 } from '../src/lib/db/tenant-guard';
 import { WebCredentialVault } from '../src/lib/security/credential-vault';
+import {
+  getCachedGatewayMedia,
+  putCachedGatewayMedia,
+} from '../src/lib/security/media-cache';
 
 describe('TenantGuard & 12-table IndexedDB RLS', () => {
   let db: HermesDatabase;
@@ -238,6 +242,139 @@ describe('TenantGuard & 12-table IndexedDB RLS', () => {
     if (typeof localStorage !== 'undefined') {
       expect(localStorage.getItem(`hermes.recent_searches.${serverA.id}`)).toBeNull();
       expect(localStorage.getItem(`hermes.recent_searches.${serverB.id}`)).toBe('["bar"]');
+    }
+  });
+
+  it('isolates per-serverId cached gateway media blobs and purges them on purgeServerTenant', async () => {
+    const { server: serverA, context: ctxA } = await guard.createServer({
+      name: 'Server A',
+      baseUrl: 'https://a.example.com',
+      isDemo: false,
+      authRequired: false,
+      authType: 'none',
+      useRelay: false,
+      activate: true,
+    });
+    const { server: serverB } = await guard.createServer({
+      name: 'Server B',
+      baseUrl: 'https://b.example.com',
+      isDemo: false,
+      authRequired: false,
+      authType: 'none',
+      useRelay: false,
+    });
+
+    expect(ctxA).not.toBeNull();
+    if (!ctxA) return;
+
+    await putCachedGatewayMedia(
+      ctxA,
+      'default',
+      '/workspace/chart.png',
+      'image/png',
+      'data:image/png;base64,SERVER_A_IMAGE',
+      { guard },
+    );
+
+    const hitA = await getCachedGatewayMedia(ctxA, 'default', '/workspace/chart.png', guard);
+    expect(hitA?.dataUrlOrText).toBe('data:image/png;base64,SERVER_A_IMAGE');
+    expect(hitA?.mimeType).toBe('image/png');
+
+    // Switch to Server B: Server A's cached media must not be visible under Server B
+    const ctxB = await guard.activateServer(serverB.id);
+    const missOnB = await getCachedGatewayMedia(ctxB, 'default', '/workspace/chart.png', guard);
+    expect(missOnB).toBeNull();
+
+    // Store distinct media for Server B under the exact same path
+    await putCachedGatewayMedia(
+      ctxB,
+      'default',
+      '/workspace/chart.png',
+      'image/png',
+      'data:image/png;base64,SERVER_B_IMAGE',
+      { guard },
+    );
+    const hitB = await getCachedGatewayMedia(ctxB, 'default', '/workspace/chart.png', guard);
+    expect(hitB?.dataUrlOrText).toBe('data:image/png;base64,SERVER_B_IMAGE');
+
+    // Purging Server A removes all Server A cached media while leaving Server B intact
+    await guard.purgeServerTenant(serverA.id);
+    expect(await db.companionBlobs.where('serverId').equals(serverA.id).count()).toBe(0);
+    expect(await db.companionBlobs.where('serverId').equals(serverB.id).count()).toBe(1);
+
+    const hitBAfterPurge = await getCachedGatewayMedia(
+      ctxB,
+      'default',
+      '/workspace/chart.png',
+      guard,
+    );
+    expect(hitBAfterPurge?.dataUrlOrText).toBe('data:image/png;base64,SERVER_B_IMAGE');
+  });
+
+  it('evicts oldest cached gateway media entries when exceeding per-serverId LRU byte cap', async () => {
+    const { context: ctx } = await guard.createServer({
+      name: 'LRU Server',
+      baseUrl: 'https://lru.example.com',
+      isDemo: false,
+      authRequired: false,
+      authType: 'none',
+      useRelay: false,
+      activate: true,
+    });
+    expect(ctx).not.toBeNull();
+    if (!ctx) return;
+
+    const payloadA = 'A'.repeat(40);
+    const payloadB = 'B'.repeat(40);
+    const payloadC = 'C'.repeat(40);
+
+    await putCachedGatewayMedia(ctx, 'default', '/a.txt', 'text/plain', payloadA, {
+      guard,
+      maxBytes: 90,
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    await putCachedGatewayMedia(ctx, 'default', '/b.txt', 'text/plain', payloadB, {
+      guard,
+      maxBytes: 90,
+    });
+    await new Promise((r) => setTimeout(r, 5));
+    await putCachedGatewayMedia(ctx, 'default', '/c.txt', 'text/plain', payloadC, {
+      guard,
+      maxBytes: 90,
+    });
+
+    // Oldest entry (/a.txt) must be evicted to stay within 90-byte cap, while /b.txt and /c.txt remain
+    expect(await getCachedGatewayMedia(ctx, 'default', '/a.txt', guard)).toBeNull();
+    expect((await getCachedGatewayMedia(ctx, 'default', '/b.txt', guard))?.dataUrlOrText).toBe(
+      payloadB,
+    );
+    expect((await getCachedGatewayMedia(ctx, 'default', '/c.txt', guard))?.dataUrlOrText).toBe(
+      payloadC,
+    );
+  });
+
+  it('revokeObjectUrlsForServer revokes tracked URLs for a server on switch', () => {
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    try {
+      guard.registerObjectUrl('server-a', 'blob:https://app.local/a-1');
+      guard.registerObjectUrl('server-a', 'blob:https://app.local/a-2');
+      guard.registerObjectUrl('server-b', 'blob:https://app.local/b-1');
+
+      const revokedCount = guard.revokeObjectUrlsForServer('server-a');
+      expect(revokedCount).toBe(2);
+      expect(revokeSpy).toHaveBeenCalledTimes(2);
+      expect(revokeSpy).toHaveBeenCalledWith('blob:https://app.local/a-1');
+      expect(revokeSpy).toHaveBeenCalledWith('blob:https://app.local/a-2');
+      expect(revokeSpy).not.toHaveBeenCalledWith('blob:https://app.local/b-1');
+
+      // Calling again for server-a is a no-op
+      expect(guard.revokeObjectUrlsForServer('server-a')).toBe(0);
+
+      // Server B's tracked URL is still revoked when switching away from server-b
+      expect(guard.revokeObjectUrlsForServer('server-b')).toBe(1);
+      expect(revokeSpy).toHaveBeenCalledWith('blob:https://app.local/b-1');
+    } finally {
+      revokeSpy.mockRestore();
     }
   });
 });

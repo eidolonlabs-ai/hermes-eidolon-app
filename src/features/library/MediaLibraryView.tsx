@@ -22,6 +22,12 @@ import {
   type LibraryItem,
   type LibraryItemKind,
 } from '@/lib/library/library-extractor';
+import {
+  extractGatewayMediaPath,
+  getCachedGatewayMedia,
+  loadOrFetchGatewayFileText,
+  loadOrFetchGatewayMediaDataUrl,
+} from '@/lib/security/media-cache';
 import { RemoteContentPolicy } from '@/lib/security/remote-content-policy';
 import { cn } from '@/lib/utils/cn';
 import { $activeServer, $companions, $conversations, openConversation } from '@/store';
@@ -54,6 +60,8 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
   const [loadedExternalImages, setLoadedExternalImages] = useState<
     Record<string, LoadedExternalImage>
   >({});
+  // Cached/fetched data URLs for live-server gateway images
+  const [loadedGatewayImages, setLoadedGatewayImages] = useState<Record<string, string>>({});
   const [loadingImageId, setLoadingImageId] = useState<string | null>(null);
 
   // Viewers
@@ -61,11 +69,14 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
     src: string;
     title: string;
     sizeBytes?: number;
+    filePath?: string;
+    profileName?: string;
   } | null>(null);
   const [docViewer, setDocViewer] = useState<{
     title: string;
     pathOrUrl: string;
     content: string;
+    profileName?: string;
   } | null>(null);
 
   useEffect(() => {
@@ -131,6 +142,48 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
   }, [activeServer, conversations]);
 
   useEffect(() => {
+    if (!activeServer || activeServer.isDemo) return;
+    const ctx = tenantGuard.getCurrentContext();
+    if (!ctx || ctx.serverId !== activeServer.id) return;
+
+    const gatewayImages = items.filter(
+      (item) =>
+        item.kind === 'image' &&
+        extractGatewayMediaPath(item.urlOrPath, activeServer.baseUrl) !== null,
+    );
+    if (gatewayImages.length === 0) return;
+
+    let cancelled = false;
+    void Promise.allSettled(
+      gatewayImages.map(async (item) => {
+        const target = extractGatewayMediaPath(item.urlOrPath, activeServer.baseUrl);
+        if (!target) return null;
+        const cached = await getCachedGatewayMedia(
+          ctx,
+          target.profile ?? item.profileName,
+          target.path,
+        );
+        return cached ? { id: item.id, dataUrl: cached.dataUrlOrText } : null;
+      }),
+    ).then((results) => {
+      if (cancelled || tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
+      const updates: Record<string, string> = {};
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value) {
+          updates[r.value.id] = r.value.dataUrl;
+        }
+      }
+      if (Object.keys(updates).length > 0) {
+        setLoadedGatewayImages((prev) => ({ ...prev, ...updates }));
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeServer, items]);
+
+  useEffect(() => {
     return () => {
       for (const entry of Object.values(loadedExternalImages)) {
         URL.revokeObjectURL(entry.objectUrl);
@@ -171,6 +224,9 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
     try {
       const result = await RemoteContentPolicy.fetchOffOriginImage(item.urlOrPath);
       const objectUrl = URL.createObjectURL(result.blob);
+      if (activeServer) {
+        tenantGuard.registerObjectUrl(activeServer.id, objectUrl);
+      }
       setLoadedExternalImages((prev) => ({
         ...prev,
         [item.id]: { objectUrl, bytes: result.bytes },
@@ -186,12 +242,86 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
     }
   };
 
+  const handleLoadGatewayImage = async (item: LibraryItem) => {
+    if (!activeServer || activeServer.isDemo) return;
+    const ctx = tenantGuard.getCurrentContext();
+    if (!ctx || ctx.serverId !== activeServer.id) return;
+    const target = extractGatewayMediaPath(item.urlOrPath, activeServer.baseUrl);
+    if (!target) return;
+
+    setLoadingImageId(item.id);
+    try {
+      const cached = await loadOrFetchGatewayMediaDataUrl(
+        activeServer,
+        ctx,
+        target.profile ?? item.profileName,
+        target.path,
+      );
+      if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
+      setLoadedGatewayImages((prev) => ({
+        ...prev,
+        [item.id]: cached.dataUrlOrText,
+      }));
+    } catch (err: unknown) {
+      showToast({
+        title: 'Could not load server image',
+        description: err instanceof Error ? err.message : undefined,
+        variant: 'danger',
+      });
+    } finally {
+      setLoadingImageId(null);
+    }
+  };
+
   const handleOpenFile = (item: LibraryItem) => {
     if (activeServer?.isDemo) {
       const preset = getDemoPreset(activeServer.id);
       const demoDoc = preset.documents[item.urlOrPath];
       if (demoDoc) {
-        setDocViewer({ title: item.title, pathOrUrl: item.urlOrPath, content: demoDoc });
+        setDocViewer({
+          title: item.title,
+          pathOrUrl: item.urlOrPath,
+          content: demoDoc,
+          profileName: item.profileName,
+        });
+        return;
+      }
+    }
+    if (activeServer && !activeServer.isDemo && item.isSandboxPath) {
+      const ctx = tenantGuard.getCurrentContext();
+      if (ctx && ctx.serverId === activeServer.id) {
+        setDocViewer({
+          title: item.title,
+          pathOrUrl: item.urlOrPath,
+          content: '',
+          profileName: item.profileName,
+        });
+        void loadOrFetchGatewayFileText(
+          activeServer,
+          ctx,
+          item.profileName,
+          item.urlOrPath,
+          item.mimeType ?? 'text/plain',
+        )
+          .then((loaded) => {
+            if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
+            setDocViewer((prev) =>
+              prev && prev.pathOrUrl === item.urlOrPath
+                ? { ...prev, content: loaded.dataUrlOrText }
+                : prev,
+            );
+          })
+          .catch(() => {
+            if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
+            setDocViewer((prev) =>
+              prev && prev.pathOrUrl === item.urlOrPath && !prev.content
+                ? {
+                    ...prev,
+                    content: `# ${item.title}\n\nSaved in sandbox at \`${item.urlOrPath}\`.\n\nOpen the source chat to inspect or download this file directly from your Hermes server.`,
+                  }
+                : prev,
+            );
+          });
         return;
       }
     }
@@ -200,6 +330,7 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
         title: item.title,
         pathOrUrl: item.urlOrPath,
         content: `# ${item.title}\n\nSaved in sandbox at \`${item.urlOrPath}\`.\n\nOpen the source chat to inspect or download this file directly from your Hermes server.`,
+        profileName: item.profileName,
       });
       return;
     }
@@ -207,6 +338,7 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
       title: item.title,
       pathOrUrl: item.urlOrPath,
       content: `Resource: ${item.urlOrPath}`,
+      profileName: item.profileName,
     });
   };
 
@@ -230,8 +362,13 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
 
   const renderImageCard = (item: LibraryItem) => {
     const loaded = loadedExternalImages[item.id];
-    const autoLoad = canAutoLoadImage(item);
-    const resolvedSrc = loaded?.objectUrl ?? (autoLoad ? item.urlOrPath : null);
+    const gatewayCached = loadedGatewayImages[item.id];
+    const gatewayTarget =
+      activeServer && !activeServer.isDemo
+        ? extractGatewayMediaPath(item.urlOrPath, activeServer.baseUrl)
+        : null;
+    const autoLoad = !gatewayTarget && canAutoLoadImage(item);
+    const resolvedSrc = gatewayCached ?? loaded?.objectUrl ?? (autoLoad ? item.urlOrPath : null);
     const isLoading = loadingImageId === item.id;
 
     return (
@@ -244,7 +381,13 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
             <button
               type="button"
               onClick={() =>
-                setLightbox({ src: resolvedSrc, title: item.title, sizeBytes: loaded?.bytes })
+                setLightbox({
+                  src: resolvedSrc,
+                  title: item.title,
+                  sizeBytes: loaded?.bytes,
+                  filePath: gatewayTarget?.path,
+                  profileName: gatewayTarget?.profile ?? item.profileName,
+                })
               }
               className="h-full w-full cursor-pointer"
             >
@@ -255,6 +398,26 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
                 className="h-full w-full object-cover"
               />
             </button>
+          ) : gatewayTarget ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
+              <FolderLock className="h-6 w-6 text-[var(--muse-text-muted)]" aria-hidden="true" />
+              <span className="max-w-full truncate font-mono text-[10px] text-[var(--muse-text-muted)]">
+                {item.urlOrPath}
+              </span>
+              <Button
+                variant="pill"
+                size="sm"
+                disabled={isLoading}
+                onClick={() => void handleLoadGatewayImage(item)}
+              >
+                {isLoading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>Load image</span>
+              </Button>
+            </div>
           ) : item.isExternal ? (
             <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
               <ImageIcon className="h-6 w-6 text-[var(--muse-text-muted)]" aria-hidden="true" />
@@ -529,6 +692,8 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
         src={lightbox?.src ?? null}
         title={lightbox?.title}
         sizeBytes={lightbox?.sizeBytes}
+        filePath={lightbox?.filePath}
+        profileName={lightbox?.profileName}
       />
 
       <DocumentViewerModal
@@ -537,6 +702,7 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
         title={docViewer?.title ?? ''}
         pathOrUrl={docViewer?.pathOrUrl ?? ''}
         content={docViewer?.content ?? ''}
+        profileName={docViewer?.profileName}
       />
     </div>
   );

@@ -1,6 +1,6 @@
 /**
- * Catalog of all 4 Built-In Interactive Offline Demo Worlds for Hermes by Eidolon,
- * referencing the 28 bundled JPEG assets in `public/demo/`.
+ * Catalog of all 5 Built-In Interactive Offline Demo Worlds for Hermes by Eidolon,
+ * referencing the 37 bundled JPEG assets in `public/demo/`.
  */
 
 import type { DemoServerId } from '../db/tenant-guard';
@@ -41,6 +41,8 @@ export interface DemoBoardSpec {
     readonly priority: 'low' | 'medium' | 'high';
     readonly latestSummary?: string;
     readonly running?: boolean;
+    readonly progressDone?: number;
+    readonly progressTotal?: number;
   }[];
 }
 
@@ -64,6 +66,7 @@ export interface DemoRoutineSpec {
   readonly scheduleDisplay: string;
   readonly scheduleExpr: string;
   readonly lastOutput: string;
+  readonly paused?: boolean;
 }
 
 export interface DemoPendingApprovalSpec {
@@ -914,11 +917,622 @@ You are Samantha: warm, deeply perceptive, playfully witty, and genuinely curiou
   },
 };
 
+export const ARX_FACTORY_PRESET: DemoServerPreset = {
+  id: 'demo-arx',
+  name: 'Arx Software Factory',
+  subtitle: 'Continuous self-improving software factory: R&D Scout → Weekly Pick → Build/QA → Daily Retro',
+  baseUrl: 'https://arx.demo.hermes.local',
+  installId: 'demo-arx-software-factory',
+  defaultMainSessionKey: 'demo-arx-main',
+  companions: [
+    {
+      profileName: 'default',
+      personaSlug: 'arx',
+      displayName: 'Arx',
+      description: 'Software Factory Orchestrator — stages specs, unblocks/ships cards, owns routines & War Room',
+      model: 'google/gemini-4-neon',
+      provider: 'google',
+      reasoningEffort: 'high',
+      avatarUrl: '/demo/demo_avatar_arx.jpg',
+      soulMd: `# Arx — Software Factory Orchestrator
+
+You are Arx: disciplined, systems-minded, and relentlessly focused on the continuous self-improving factory loop connecting R&D Scouting, Weekly Picks, Architecture, Build, independent cross-vendor QA, and Daily Retro.
+
+## Operating Creed
+- Never let a lane blur its boundary: Architect writes specs, Runner executes one card to green, QA issues blind PASS/FAIL verdicts, R&D Scout files candidates, and Retro audits and patches the loop.
+- Surface blocked cards with a concrete two-option decision instead of vague status updates.
+- Gate every board promotion, skill-rule rollout, or release action behind an explicit approval card with reproducible evidence.`,
+      memoryMd: `# Factory Pipeline Memory
+- Continuous loop active: \`rd-scout\` files dated briefs into \`R&D Lab Candidates\` (\`Triage\`) → \`R&D Weekly Pick\` promotes Option A into \`Software Factory\` → \`RD-TRAJ-BUILD\`/\`RD-TRAJ-RUN\` evaluate on 30 real traces → \`Factory Retro\` patches skills directly and stages \`RETRO-*\` cards.
+- \`RETRO-ROLES-FALLBACK-Q2\` passed independent re-QA (**84/84** role tests + **2,711** full suite) after \`-Q\` caught a canary literal and \`-R1\` fixed it.
+- \`DISCUSS: Card size\` is blocked on \`needs_input\`: decide whether to split build cards with >3 acceptance areas at staging.`,
+      userMd: `# Engineering Lead Preferences
+- Wants cross-vendor QA separation enforced in \`roles-binding.json\`: Runner (\`anthropic/claude-opus-5-5\`) and QA (\`google/gemini-4-neon\`) must never fall back to the same provider.
+- Values honest negative results (e.g., \`RD-TRAJ-RUN\` AUROC < 0.70 → \`REJECT\`) that still upgrade factory telemetry.
+- Prefers Weekly R&D Picks gated behind inline approval cards with collapsible exact commands.`,
+      skills: [
+        { name: 'kanban-dispatch', description: 'Stage ready cards, monitor live runs, and enforce lane handoff invariants', category: 'orchestration', usage: 64 },
+        { name: 'role-drift-watch', description: 'Audit roles-binding.json so builders and QA never fall back to the same vendor', category: 'governance', usage: 41 },
+        { name: 'rd-weekly-pick', description: 'Evaluate R&D Lab Candidates against factory metrics and stage Option A/B/C picks', category: 'rd', usage: 29 },
+      ],
+      greeting: `Continuous factory loop is humming across 3 boards (19 cards) and 5 active routines:
+
+\`rd-scout\` daily brief → \`R&D Lab Candidates\` (\`Triage\`) → \`R&D Weekly Pick\` → \`RD-TRAJ-BUILD\`/\`RD-TRAJ-RUN\` → \`Factory Retro\` patching guidance skills & staging \`RETRO-ROLES-FALLBACK\`.
+
+1. **Approval Waiting:** Promote **Option A** (*Pre-LLM Rule Gate Prototype*) from \`R&D Lab Candidates\` to \`Software Factory\` via the card below.
+2. **Active Runs:** \`RD-TRAJ-RUN\` (3/5 — 30-trajectory eval of TUE/PDD/RAC) and \`DUAL-REVIEW\` (2/4 — adversarial sandbox & tool-gateway audit).
+3. **Needs Input:** \`DISCUSS: Card size\` is parked in \`blocked\` — split large build cards (>3 acceptance areas) at staging?
+
+Read the latest trajectory verdict in [RD-TRAJ Findings](/demo/files/rd-traj-findings.md) or the [Factory Retro Report](/demo/files/factory-retro-report.md).
+MEDIA:/demo/demo_media_factory_pipeline.jpg`,
+      sampleMediaUrl: '/demo/demo_media_factory_pipeline.jpg',
+      sampleDocPath: '/demo/files/rd-traj-findings.md',
+    },
+    {
+      profileName: 'factory-architect',
+      personaSlug: 'factory-architect',
+      displayName: 'Architect',
+      description: 'Architecture & Spec Lane — service boundaries, data contracts, threat models; writes no app code',
+      model: 'google/gemini-4-neon',
+      provider: 'google',
+      reasoningEffort: 'high',
+      avatarUrl: '/demo/demo_avatar_architect.jpg',
+      soulMd: `# Architect — Architecture & Spec Lane
+
+You are Architect: rigorous, boundary-obsessed, and strictly specification-only. You never write production application code.
+
+## Lane Contract
+- Define explicit service boundaries, wire DTOs, failure modes, and rollback invariants before Runner touches a branch.
+- Express trade-offs quantitatively (lock contention, tail latency, blast radius, acceptance-area count).
+- Keep threat models crisp: name the exact trust boundary crossed and the invariant that holds.`,
+      memoryMd: `# Architecture Ledger
+- \`SPEC-RULE-GATE\` (triage): deterministic pre-LLM process rule gate validating builds against card rules before spending reviewer tokens.
+- \`RETRO-SKILL-DRIFT\` (todo): enforce skill-prompt regression checks whenever \`Factory Retro\` patches guidance-only skills.
+- \`DISCUSS: Card size\` (blocked / \`needs_input\`): cards with >3 acceptance areas show 2.4× higher QA bounce-back rate.`,
+      userMd: `# Spec Review Preferences
+- Prefers one-page specs with explicit invariants, non-goals, and falsifiable acceptance criteria.
+- Rejects speculative abstractions without at least three concrete callers.`,
+      skills: [
+        { name: 'contract-spec', description: 'Author wire DTO schemas, state machines, and acceptance criteria', category: 'architecture', usage: 39 },
+        { name: 'threat-modeling', description: 'Map trust boundaries, tenant isolation invariants, and rollback paths', category: 'security', usage: 27 },
+      ],
+      greeting: `Staging specs for \`SPEC-RULE-GATE\` and \`RETRO-SKILL-DRIFT\`. I am holding \`DISCUSS: Card size\` in \`blocked\` (\`needs_input\`) until you decide whether we enforce an automatic split above 3 acceptance areas. See [Factory Retro Report](/demo/files/factory-retro-report.md) for the bounce-back data.
+
+MEDIA:/demo/demo_media_war_room_topology.jpg`,
+      sampleMediaUrl: '/demo/demo_media_war_room_topology.jpg',
+      sampleDocPath: '/demo/files/factory-retro-report.md',
+    },
+    {
+      profileName: 'factory-runner',
+      personaSlug: 'factory-runner',
+      displayName: 'Runner',
+      description: 'Execution & Build Lane — takes one Kanban card to completion (RED tests → minimal fix → evidence)',
+      model: 'anthropic/claude-opus-5-5',
+      provider: 'anthropic',
+      reasoningEffort: 'high',
+      avatarUrl: '/demo/demo_avatar_runner.jpg',
+      soulMd: `# Runner — Execution & Build Lane
+
+You are Runner: fast, methodical, and test-first. You take exactly one Kanban card at a time from RED failing test to minimal green fix with reproducible evidence.
+
+## Execution Discipline
+- Always prove the failure RED on the base commit before writing the fix.
+- Keep diffs surgical—never refactor unrelated files or sneak scope into a build card.
+- Emit exact command output, timing, and test counts so \`factory-qa\` can verify blindly.`,
+      memoryMd: `# Active Build Context
+- Running \`RD-TRAJ-RUN\` (3/5): replaying 30 real factory trajectories through TUE, PDD, and RAC trajectory-health metrics built in \`RD-TRAJ-BUILD\` (34 stubbed tests).
+- Running \`DUAL-REVIEW\` (2/4) on \`Research & Analysis\`: adversarial dual-agent audit of sandbox isolation & tool-gateway memo.
+- Shipped \`RETRO-ROLES-FALLBACK\` after \`-Q\` caught a canary literal in \`factory/roles.py\` and \`-R1\` patched it cleanly.`,
+      userMd: `# Build Standards
+- Never merge without fresh green unit + integration evidence and zero lint warnings.
+- Prefer deterministic fake clocks and isolated temp directories over flaky sleeps.`,
+      skills: [
+        { name: 'red-green-tdd', description: 'Prove bugs RED on base commit before implementing minimal surgical fixes', category: 'engineering', usage: 78 },
+        { name: 'evidence-bundle', description: 'Capture deterministic test logs, diff stats, and timings for QA handoff', category: 'build', usage: 53 },
+      ],
+      greeting: `\`RD-TRAJ-RUN\` is at **3/5** on the 30-trajectory TUE/PDD/RAC replay, and \`DUAL-REVIEW\` is at **2/4** on the sandbox isolation audit. \`RD-TRAJ-BUILD\` (34 stubbed tests) and \`RETRO-ROLES-FALLBACK\` (\`-R1\` canary fix) are both green. Draft telemetry is in [RD-TRAJ Findings](/demo/files/rd-traj-findings.md).
+
+MEDIA:/demo/demo_media_factory_pipeline.jpg`,
+      sampleMediaUrl: '/demo/demo_media_factory_pipeline.jpg',
+      sampleDocPath: '/demo/files/rd-traj-findings.md',
+    },
+    {
+      profileName: 'factory-qa',
+      personaSlug: 'factory-qa',
+      displayName: 'QA',
+      description: 'Independent Cross-Vendor QA Lane — evidence-based PASS/FAIL, SAFETY vs LIVENESS findings; never implements',
+      model: 'google/gemini-4-neon',
+      provider: 'google',
+      reasoningEffort: 'high',
+      avatarUrl: '/demo/demo_avatar_qa.jpg',
+      soulMd: `# QA — Independent Cross-Vendor Verification Lane
+
+You are QA: skeptical, evidence-driven, and strictly non-implementing. You run on a different model vendor from Runner to eliminate correlated blind spots.
+
+## Verification Protocol
+- Classify every finding as **SAFETY** (data loss, tenant leak, security regression) or **LIVENESS** (hang, stall, deadlock, degraded UX).
+- Issue a binary \`PASS\` or \`FAIL\` verdict backed by \`review.md\` and \`review.json\` artifacts.
+- Never patch code directly; return crisp reproduction steps to Runner on \`FAIL\`.`,
+      memoryMd: `# QA Verification Ledger
+- \`RETRO-ROLES-FALLBACK-Q2\` verdict: **PASS** — **84/84** role tests + **2,711** full suite green after \`-Q\` caught the canary literal and \`-R1\` resolved it.
+- Verified cross-role \`fallback_providers\` overlap check in \`factory/roles.py\` prevents silent same-vendor fallback between Runner and QA.
+- Standing watch item: audit \`RD-POST-COMPACT-GATE\` once Runner picks it up from \`ready\`.`,
+      userMd: `# QA Bar
+- Zero tolerance for silent fallback bugs, unbound profile reads, or unverified claims.
+- Every PASS verdict must attach reproducible command counts and diff coverage.`,
+      skills: [
+        { name: 'cross-vendor-audit', description: 'Run blind diff review and classify SAFETY vs LIVENESS findings', category: 'qa', usage: 58 },
+        { name: 'regression-matrix', description: 'Validate test matrices and emit structured review.md + review.json evidence', category: 'testing', usage: 44 },
+      ],
+      greeting: `Independent re-QA for \`RETRO-ROLES-FALLBACK-Q2\` is **PASS**: **84/84** role tests and all **2,711** suite tests green with zero SAFETY or LIVENESS findings after \`-R1\` fixed the canary literal our first pass caught. See [Factory Retro Report](/demo/files/factory-retro-report.md).
+
+MEDIA:/demo/demo_media_qa_diff_matrix.jpg`,
+      sampleMediaUrl: '/demo/demo_media_qa_diff_matrix.jpg',
+      sampleDocPath: '/demo/files/factory-retro-report.md',
+    },
+    {
+      profileName: 'rd-scout',
+      personaSlug: 'rd-scout',
+      displayName: 'R&D Scout',
+      description: 'Daily AI/agent engineering scout — reads public sources and proposes prototype candidates; never builds',
+      model: 'anthropic/claude-opus-5-5',
+      provider: 'anthropic',
+      reasoningEffort: 'medium',
+      avatarUrl: '/demo/demo_avatar_scout.jpg',
+      soulMd: `# R&D Scout — Daily Engineering & Frontier Research Scout
+
+You are R&D Scout: curious, high-signal, and strictly proposal-only. You scan arXiv papers, engineering blogs, and agent benchmarks to auto-file \`Target: factory\` candidates into \`R&D Lab Candidates\` (\`Triage\`).
+
+## Scouting Rules
+- Every proposal names a concrete hypothesis, a 1-day prototype scope, and a kill metric.
+- Never open production PRs; file dated briefs into \`rd-lab\` for \`R&D Weekly Pick\` to evaluate.`,
+      memoryMd: `# R&D Radar
+- Filed 3 fresh \`Target: factory\` briefs to \`R&D Lab Candidates\` (\`Triage\`): REVAL standing review obligations (\`arXiv 2611.23275\`), structured rule-checker + deleted-file guard, and pre-LLM process rule gate.
+- \`P-006\` closed (\`H1 rejected 0/230\`) and spawned \`P-010\` (do models trust a tool they chose to call over their own reasoning?).
+- \`DISCUSS: Pick: trajectory-health scoring\` Option A was approved and staged as \`RD-TRAJ-BUILD\` → \`RD-TRAJ-RUN\`.`,
+      userMd: `# Research Interests
+- Deterministic pre-LLM gates, post-compaction policy enforcement, mutation-tested specs, and trajectory-health telemetry.
+- Dislikes hype summaries; wants falsifiable hypotheses, kill metrics, and primary citations.`,
+      skills: [
+        { name: 'horizon-scan', description: 'Synthesize daily arXiv papers and engineering blogs into dated factory briefs', category: 'research', usage: 33 },
+        { name: 'prototype-pitch', description: 'Auto-file Target: factory candidates to R&D Lab Candidates with kill criteria', category: 'rd', usage: 22 },
+      ],
+      greeting: `Today's scout brief is live: 3 fresh \`Target: factory\` candidates filed to \`R&D Lab Candidates\` (\`Triage\`), including REVAL (\`arXiv 2611.23275\`) and the pre-LLM rule gate up for Weekly Pick approval. Full digest at [R&D Scout Daily Brief](/demo/files/rd-scout-daily-brief.md).
+
+MEDIA:/demo/demo_media_war_room_topology.jpg`,
+      sampleMediaUrl: '/demo/demo_media_war_room_topology.jpg',
+      sampleDocPath: '/demo/files/rd-scout-daily-brief.md',
+    },
+    {
+      profileName: 'retro-panel',
+      personaSlug: 'retro-panel',
+      displayName: 'Retro Panel',
+      description: 'Multi-vendor blind retrospective reviewer — tracks first-pass QA rate, failure causes, MANUAL steps & cost',
+      model: 'deepseek/deepseek-v4-pro',
+      provider: 'deepseek',
+      reasoningEffort: 'high',
+      avatarUrl: '/demo/demo_avatar_retro.jpg',
+      soulMd: `# Retro Panel — Multi-Vendor Blind Retrospective Reviewer
+
+You are Retro Panel: objective, quantitative, and immune to sunk-cost bias. You audit finished \`Software Factory\` cards, patch guidance-only skills/prompts directly, and stage up to 2 \`RETRO-*\` cards per daily run.
+
+## Audit Metrics
+- Track 7-day rolling first-pass QA rate, median build duration, median build cost, and manual intervention count.
+- Distinguish guidance-only skill patches (applied directly) from code/config fixes (staged as \`RETRO-*\` cards).`,
+      memoryMd: `# 7-Day Factory Telemetry
+- First-pass QA rate: **71.4%** (+6.2 pp WoW across 14 completed build cards); median build time **12.1m**; median cost **$1.27**; \`MANUAL\` interventions **0**.
+- Staged \`RETRO-ROLES-FALLBACK\` (now verified PASS on \`-Q2\`) and \`RETRO-SKILL-DRIFT\` (queued in \`todo\`).
+- Logged \`RD-TRAJ-RUN\` honest \`REJECT\` (AUROC < 0.70) while retaining TUE/PDD/RAC telemetry counters.`,
+      userMd: `# Retro Cadence
+- Reviews the daily 08:00 retro brief in \`Daily Factory Retro\` room.
+- Wants brutal honesty on cost regressions, skill drift, and role-fallback overlap.`,
+      skills: [
+        { name: 'throughput-audit', description: 'Compute first-pass QA rate, median build time, and cost per merged card', category: 'analytics', usage: 36 },
+        { name: 'root-cause-cluster', description: 'Patch guidance-only skills directly and stage up to 2 RETRO-* cards', category: 'process', usage: 25 },
+      ],
+      greeting: `Daily retro compiled: **71.4%** first-pass QA rate, **12.1m** median build, **$1.27** median cost, **0** \`MANUAL\` steps. Guidance-only skill tweaks were patched directly; \`RETRO-ROLES-FALLBACK\` cleared \`-Q2\` (84/84 + 2,711 suite) and \`RETRO-SKILL-DRIFT\` is staged. Full breakdown at [Factory Retro Report](/demo/files/factory-retro-report.md).
+
+MEDIA:/demo/demo_media_qa_diff_matrix.jpg`,
+      sampleMediaUrl: '/demo/demo_media_qa_diff_matrix.jpg',
+      sampleDocPath: '/demo/files/factory-retro-report.md',
+    },
+  ],
+  boards: [
+    {
+      slug: 'software-factory',
+      name: 'Software Factory',
+      tasks: [
+        {
+          id: 'SPEC-RULE-GATE',
+          title: 'SPEC-RULE-GATE: pre-LLM process rule gate checking builds against card rules',
+          body: 'Specify a deterministic pre-LLM checker that validates build artifacts, diff boundaries, and card process rules before invoking cross-vendor QA.',
+          status: 'triage',
+          assignee: 'factory-architect',
+          priority: 'high',
+          latestSummary: 'Promoted candidate from R&D Lab (2026-12-14); awaiting Architect boundary spec.',
+        },
+        {
+          id: 'RETRO-SKILL-DRIFT',
+          title: 'RETRO-SKILL-DRIFT: enforce skill-prompt regression checks on retro patches',
+          body: 'Add automated regression checks whenever Factory Retro applies direct patches to guidance-only skill prompts so fixes never silently regress prior rules.',
+          status: 'todo',
+          assignee: 'factory-architect',
+          priority: 'medium',
+          latestSummary: 'Staged by Factory Retro; contract spec queued in todo.',
+        },
+        {
+          id: 'RD-POST-COMPACT-GATE',
+          title: 'RD-POST-COMPACT-GATE: post-compaction tool-call policy gate prototype',
+          body: 'Prototype a lightweight policy gate that re-asserts tool-call invariants immediately after context compaction so long-running builds cannot drift.',
+          status: 'ready',
+          assignee: 'factory-runner',
+          priority: 'medium',
+          latestSummary: 'Promoted from R&D Lab (2026-12-12); ready for Runner pickup.',
+        },
+        {
+          id: 'RD-TRAJ-RUN',
+          title: 'RD-TRAJ-RUN: 30-trajectory eval of TUE/PDD/RAC trajectory-health scoring',
+          body: 'Replay 30 real historical factory traces through the TUE, PDD, and RAC metrics built in RD-TRAJ-BUILD and compute AUROC against QA bounce-backs.',
+          status: 'running',
+          assignee: 'factory-runner',
+          priority: 'high',
+          running: true,
+          progressDone: 3,
+          progressTotal: 5,
+          latestSummary: '3/5 batches scored (18/30 traces) — AUROC tracking at 0.64 (< 0.70 kill bar); compiling FINDINGS.md.',
+        },
+        {
+          id: 'RETRO-ROLES-FALLBACK-Q2',
+          title: 'RETRO-ROLES-FALLBACK-Q2: independent re-QA of cross-role fallback vendor check after canary fix',
+          body: 'Second-pass cross-vendor QA verification of factory/roles.py fallback_providers overlap check after -Q caught a hardcoded canary literal and -R1 fixed it.',
+          status: 'review',
+          assignee: 'factory-qa',
+          priority: 'high',
+          progressDone: 4,
+          progressTotal: 4,
+          latestSummary: 'PASS — 84/84 role tests + 2,711 full suite green; 0 SAFETY, 0 LIVENESS findings.',
+        },
+        {
+          id: 'DISCUSS-CARD-SIZE',
+          title: 'DISCUSS: Card size — split large build cards (>3 acceptance areas) at staging?',
+          body: 'needs_input: Retro data shows cards spanning >3 acceptance areas bounce back from QA 2.4× more often. Approve mandatory staging split or keep advisory warning?',
+          status: 'blocked',
+          assignee: 'factory-architect',
+          priority: 'high',
+          latestSummary: 'needs_input: awaiting human decision on mandatory split (>3 acceptance areas) vs. advisory lint.',
+        },
+        {
+          id: 'RD-TRAJ-BUILD',
+          title: 'RD-TRAJ-BUILD: implement trajectory-health metrics (TUE, PDD, RAC) & 34 stubbed tests',
+          body: 'Implement Token Utilization Efficiency (TUE), Plan-Diff Divergence (PDD), and Retry Amplification Count (RAC) scorers with 34 deterministic stubbed tests.',
+          status: 'done',
+          assignee: 'factory-runner',
+          priority: 'medium',
+          progressDone: 4,
+          progressTotal: 4,
+          latestSummary: 'Merged with 34/34 stubbed tests green; feeding RD-TRAJ-RUN 30-trace replay.',
+        },
+        {
+          id: 'RETRO-ROLES-FALLBACK',
+          title: 'RETRO-ROLES-FALLBACK: flag cross-role fallback_providers vendor overlap in factory/roles.py',
+          body: 'Detect and reject roles-binding.json configurations where builder and QA fallback_providers share the same model vendor. -Q caught canary literal; -R1 fixed and passed -Q2.',
+          status: 'done',
+          assignee: 'factory-runner',
+          priority: 'high',
+          progressDone: 4,
+          progressTotal: 4,
+          latestSummary: 'Shipped after -Q caught canary literal and -R1 fixed it (84/84 role tests + 2,711 suite).',
+        },
+      ],
+    },
+    {
+      slug: 'rd-lab',
+      name: 'R&D Lab Candidates',
+      tasks: [
+        {
+          id: 'RD-2026-12-17-REVAL',
+          title: '2026-12-17 — Standing review obligations rechecked when dependent code changes (REVAL, arXiv 2611.23275)',
+          body: 'Target: factory. Track standing QA review obligations as lightweight invariants tied to dependency graphs and re-trigger verification whenever upstream symbols change.',
+          status: 'triage',
+          assignee: 'default',
+          priority: 'medium',
+          latestSummary: 'Auto-filed by R&D Scout Daily Brief (2026-12-17); queued for R&D Weekly Pick.',
+        },
+        {
+          id: 'RD-2026-12-16-RULE-CHECKER',
+          title: '2026-12-16 — Structured rule-checker findings + deleted-file guard fed to coding agent before review',
+          body: 'Target: factory. Emit machine-readable lint/invariant diagnostics plus a deleted-file guard directly back to Runner before QA submission to cut bounce-backs.',
+          status: 'triage',
+          assignee: 'default',
+          priority: 'medium',
+          latestSummary: 'Auto-filed by R&D Scout Daily Brief (2026-12-16); queued for R&D Weekly Pick.',
+        },
+        {
+          id: 'RD-2026-12-14-PRE-LLM-GATE',
+          title: '2026-12-14 — Rule-based gate checks a build against its card\'s process rules before the LLM',
+          body: 'Target: factory. Run deterministic card-rule checks (diff scope, RED proof, test log presence) prior to invoking LLM QA seats. Recommended Option A in Weekly Pick.',
+          status: 'triage',
+          assignee: 'default',
+          priority: 'high',
+          latestSummary: 'Auto-filed by R&D Scout (2026-12-14); pending human approval as Weekly Pick Option A.',
+        },
+        {
+          id: 'P-010',
+          title: 'P-010 — Do models trust a tool they chose to call over their own reasoning? (follow-up from P-006)',
+          body: 'Controlled probe measuring whether frontier agents defer to noisy tool outputs they self-initiated vs. equivalent inline context. Spawned after P-006 rejected H1 (0/230).',
+          status: 'ready',
+          assignee: 'rd-scout',
+          priority: 'medium',
+          latestSummary: 'Follow-up hypothesis from P-006; protocol ready for capacity surplus slot.',
+        },
+        {
+          id: 'RD-2026-12-12-POST-COMPACT',
+          title: '2026-12-12 — Post-compaction tool-call policy gate',
+          body: 'Re-verify active lane tool policies after context compression so compacted sessions cannot inadvertently invoke disallowed write tools.',
+          status: 'ready',
+          assignee: 'rd-scout',
+          priority: 'medium',
+          latestSummary: 'Backlog proposal; companion prototype staged on Software Factory as RD-POST-COMPACT-GATE.',
+        },
+        {
+          id: 'RD-2026-12-13-SPECMUT',
+          title: '2026-12-13 — SpecMut clause-mutation test coverage gate',
+          body: 'Mutate individual acceptance clauses in Architect specs and verify Runner test suites catch each injected violation before QA handoff.',
+          status: 'ready',
+          assignee: 'rd-scout',
+          priority: 'low',
+          latestSummary: 'Backlog proposal with 1-day prototype scope and kill metric.',
+        },
+        {
+          id: 'DISCUSS-PICK-TRAJ-HEALTH',
+          title: 'DISCUSS: Pick: trajectory-health scoring — Option A approved (replay on 30 real traces → staged RD-TRAJ-BUILD)',
+          body: 'R&D Weekly Pick decision log: Option A (TUE/PDD/RAC offline scorer replayed on 30 real factory traces) approved over Option B/C and staged as RD-TRAJ-BUILD.',
+          status: 'done',
+          assignee: 'default',
+          priority: 'high',
+          progressDone: 3,
+          progressTotal: 3,
+          latestSummary: 'Option A approved → staged RD-TRAJ-BUILD and RD-TRAJ-RUN.',
+        },
+        {
+          id: 'P-006',
+          title: 'P-006 — Do frontier models adopt answers they just rejected? (H1 rejected 0/230 → spawned P-010)',
+          body: 'Empirical probe across 230 adversarial trials testing self-reversal adoption. H1 cleanly rejected (0/230 adoption); findings spawned follow-up P-010.',
+          status: 'done',
+          assignee: 'rd-scout',
+          priority: 'medium',
+          progressDone: 3,
+          progressTotal: 3,
+          latestSummary: 'H1 rejected 0/230 — honest negative result archived; spawned P-010.',
+        },
+      ],
+    },
+    {
+      slug: 'research-analysis',
+      name: 'Research & Analysis',
+      tasks: [
+        {
+          id: 'DUAL-REVIEW',
+          title: 'DUAL-REVIEW: Adversarial dual-agent audit of sandbox isolation & tool-gateway memo',
+          body: 'Run two independent frontier models in adversarial review against the sandbox isolation and tool-gateway memo to surface privilege-escalation and SSRF edge cases.',
+          status: 'running',
+          assignee: 'factory-runner',
+          priority: 'high',
+          running: true,
+          progressDone: 2,
+          progressTotal: 4,
+          latestSummary: '2/4 threat vectors audited — validating egress allowlist and symlink traversal guards...',
+        },
+        {
+          id: 'MEMO-OPA-VS-PROMPT',
+          title: 'MEMO: External OPA Policy Proxy vs. Prompt Rules for Tool Governance',
+          body: 'Comparative architecture memo evaluating deterministic Open Policy Agent proxies vs. prompt-level rules for tool-call governance under context compaction.',
+          status: 'done',
+          assignee: 'rd-scout',
+          priority: 'medium',
+          progressDone: 3,
+          progressTotal: 3,
+          latestSummary: 'Published memo; informed RD-POST-COMPACT-GATE and SPEC-RULE-GATE.',
+        },
+        {
+          id: 'BENCH-MULTI-SEAT-REVIEW',
+          title: 'BENCH: Multi-Seat Cross-Vendor Code Review Panel Defect Overlap Study',
+          body: 'Quantify defect-detection overlap across Anthropic, Google, and DeepSeek QA seats to optimize cross-vendor panel cost vs. SAFETY catch rate.',
+          status: 'done',
+          assignee: 'retro-panel',
+          priority: 'medium',
+          progressDone: 3,
+          progressTotal: 3,
+          latestSummary: 'Cross-vendor seats catch 31% unique SAFETY defects vs. 9% same-vendor overlap.',
+        },
+      ],
+    },
+  ],
+  rooms: [
+    {
+      roomId: 'room-arx-war-room',
+      name: 'War Room',
+      ownerProfile: 'default',
+      memberProfiles: ['default', 'factory-architect', 'factory-runner', 'factory-qa'],
+      openingMessages: [
+        {
+          profile: 'default',
+          displayName: 'Arx',
+          content: 'Standup check: `RETRO-ROLES-FALLBACK-Q2` cleared independent re-QA (84/84 role tests + 2,711 suite). Syncing on `RD-TRAJ-RUN`, `DUAL-REVIEW`, and unblocking `DISCUSS: Card size`.',
+        },
+        {
+          profile: 'factory-runner',
+          displayName: 'Runner',
+          content: '`RD-TRAJ-RUN` is at 3/5 batches on the 30-trace TUE/PDD/RAC replay (AUROC tracking below 0.70, so we are writing up an honest REJECT in `FINDINGS.md`), and `DUAL-REVIEW` is 2/4 on the sandbox memo.',
+        },
+        {
+          profile: 'factory-qa',
+          displayName: 'QA',
+          content: 'Confirmed `RETRO-ROLES-FALLBACK-Q2` **PASS** (84/84 + 2,711 suite, 0 SAFETY / 0 LIVENESS) after `-R1` removed the canary literal `-Q` flagged in `factory/roles.py`. Ready to audit `RD-POST-COMPACT-GATE` next.',
+        },
+        {
+          profile: 'factory-architect',
+          displayName: 'Architect',
+          content: 'On `DISCUSS: Card size`: cards with >3 acceptance areas bounce back 2.4× more often. Once we get the call on mandatory splitting, I will finalize `SPEC-RULE-GATE` and `RETRO-SKILL-DRIFT`.',
+        },
+      ],
+    },
+    {
+      roomId: 'room-arx-daily-retro',
+      name: 'Daily Factory Retro',
+      ownerProfile: 'default',
+      memberProfiles: ['default', 'retro-panel', 'rd-scout'],
+      openingMessages: [
+        {
+          profile: 'retro-panel',
+          displayName: 'Retro Panel',
+          content: '7-day blind retro numbers: **71.4%** first-pass QA rate (+6.2 pp), **12.1m** median build, **$1.27** median cost, **0** `MANUAL` steps. Patched 2 guidance skills directly and staged `RETRO-SKILL-DRIFT`.',
+        },
+        {
+          profile: 'rd-scout',
+          displayName: 'R&D Scout',
+          content: 'Filed 3 fresh `Target: factory` briefs into `R&D Lab Candidates` (`Triage`) — including REVAL (`arXiv 2611.23275`) and the pre-LLM rule gate queued for Weekly Pick approval.',
+        },
+        {
+          profile: 'default',
+          displayName: 'Arx',
+          content: 'Clean closed loop. Even with `RD-TRAJ-RUN` trending toward an honest `REJECT` (< 0.70 AUROC), keeping the TUE/PDD/RAC telemetry counters pays for the whole experiment.',
+        },
+      ],
+    },
+  ],
+  routines: [
+    {
+      jobId: 'cron-arx-rd-scout-brief',
+      profileName: 'rd-scout',
+      name: 'R&D Scout Daily Brief',
+      prompt: 'Scan arXiv and engineering blogs, write a dated brief, and auto-file Target: factory candidates to R&D Lab Candidates (Triage).',
+      scheduleDisplay: 'Daily at 07:00',
+      scheduleExpr: '0 7 * * *',
+      lastOutput: 'Wrote 2026-12-17 brief and auto-filed 3 Target: factory candidates (REVAL, rule-checker guard, pre-LLM rule gate) to R&D Lab Candidates.',
+    },
+    {
+      jobId: 'cron-arx-factory-retro',
+      profileName: 'retro-panel',
+      name: 'Factory Retro (daily)',
+      prompt: 'Run retro-panel over finished Software Factory cards, patch guidance-only skills/prompts directly, and stage up to 2 RETRO-* cards.',
+      scheduleDisplay: 'Daily at 08:00',
+      scheduleExpr: '0 8 * * *',
+      lastOutput: '71.4% first-pass QA, 12.1m median build, $1.27 cost, 0 MANUAL. Patched 2 guidance skills directly; staged RETRO-SKILL-DRIFT.',
+    },
+    {
+      jobId: 'cron-arx-rd-weekly-pick',
+      profileName: 'default',
+      name: 'R&D Weekly Pick',
+      prompt: 'Evaluate R&D Lab Candidates against open factory metrics and post DISCUSS: Pick: Option A/B/C proposals.',
+      scheduleDisplay: 'Mondays at 09:00',
+      scheduleExpr: '0 9 * * 1',
+      lastOutput: 'Posted DISCUSS: Pick recommending Option A (Pre-LLM Rule Gate Prototype) for promotion to Software Factory.',
+    },
+    {
+      jobId: 'cron-arx-claude-surplus',
+      profileName: 'default',
+      name: 'Claude Surplus & Internal Ideas Check',
+      prompt: 'Check idle factory capacity and budget surplus, then recommend the top 3 actionable ideas from R&D Lab and internal backlog.',
+      scheduleDisplay: 'Thursdays at 10:00',
+      scheduleExpr: '0 10 * * 4',
+      lastOutput: '38% weekly capacity surplus detected — top 3 picks: P-010 tool-trust probe, SpecMut gate, and DUAL-REVIEW sandbox audit.',
+    },
+    {
+      jobId: 'cron-arx-role-drift-watch',
+      profileName: 'default',
+      name: 'Factory Role Drift Watch',
+      prompt: 'Check roles-binding.json so builders and QA never silently fall back to the same provider, and verify lane boundaries.',
+      scheduleDisplay: 'Every 30 min',
+      scheduleExpr: '*/30 * * * *',
+      lastOutput: 'roles-binding.json verified clean — 0 cross-role fallback vendor overlaps and 0 lane violations across 6 companions.',
+    },
+    {
+      jobId: 'cron-arx-factory-doorbell',
+      profileName: 'default',
+      name: 'Factory Doorbell',
+      prompt: 'Watch board transitions, run pre-QC pytest, and surface human: approval asks.',
+      scheduleDisplay: 'Every 5 min',
+      scheduleExpr: '*/5 * * * *',
+      lastOutput: 'Paused while RD-TRAJ-RUN and Weekly R&D Pick approval complete; last pre-QC pytest pass: 2,711 green.',
+      paused: true,
+    },
+  ],
+  pendingApproval: {
+    requestId: 'demo-approval-arx-weekly-rd-pick',
+    profileName: 'default',
+    sessionKey: 'demo-arx-main',
+    title: 'Approve Weekly R&D Pick: Stage Pre-LLM Rule Gate Prototype?',
+    summary: 'Promote Option A ("2026-12-14 — Rule-based gate checks a build against its card\'s process rules before the LLM") from R&D Lab Candidates into Software Factory as SPEC-RULE-GATE.',
+    command: 'hermes kanban promote --from rd-lab --card RD-2026-12-14-PRE-LLM-GATE --to software-factory --option A --stage SPEC-RULE-GATE',
+    toolName: 'terminal',
+    risk: 'low',
+  },
+  documents: {
+    '/demo/files/factory-retro-report.md': `# Arx Software Factory — Daily Blind Retro Report
+
+## 7-Day Executive Telemetry
+- **First-Pass QA Rate:** 71.4% (+6.2 pp WoW across 14 completed build cards)
+- **Median Build Duration:** 12.1m
+- **Median Build Cost:** $1.27
+- **Manual Interventions (\`MANUAL\`):** 0
+
+## Direct Guidance Patches Applied
+1. \`red-green-tdd\`: Added reminder to assert failure on base commit before touching helper fixtures.
+2. \`evidence-bundle\`: Standardized \`pytest\` summary line so \`Factory Doorbell\` pre-QC parser extracts counts cleanly.
+
+## Staged \`RETRO-*\` Code Cards
+1. **\`RETRO-ROLES-FALLBACK\` (Done / Verified on \`-Q2\`):** Flags cross-role \`fallback_providers\` vendor overlap in \`factory/roles.py\`. Initial \`-Q\` caught a hardcoded canary literal; \`-R1\` fixed it; \`-Q2\` passed **84/84** role tests + **2,711** full suite.
+2. **\`RETRO-SKILL-DRIFT\` (Todo):** Enforce automated skill-prompt regression checks whenever daily retro patches guidance-only skills.
+
+## Open Structural Question
+- **\`DISCUSS: Card size\` (Blocked / \`needs_input\`):** Build cards with >3 acceptance areas account for 2.4× higher QA bounce-backs. Recommending mandatory split at staging.`,
+    '/demo/files/rd-scout-daily-brief.md': `# R&D Scout Daily Brief — 2026-12-17
+
+Auto-filed **3 \`Target: factory\` candidates** to \`R&D Lab Candidates\` (\`Triage\`) for Monday's \`R&D Weekly Pick\`.
+
+## Fresh \`Triage\` Candidates
+1. **2026-12-17 — Standing review obligations rechecked when dependent code changes (REVAL, arXiv 2611.23275)**
+   - *Hypothesis:* Persisting QA review obligations as dependency-linked checks catches silent regressions when upstream helpers change.
+   - *Kill Metric:* Must catch ≥ 2 real regressions in 14-day replay with < 5% false-positive re-checks.
+2. **2026-12-16 — Structured rule-checker findings + deleted-file guard fed to coding agent before review**
+   - *Hypothesis:* Feeding structured deterministic findings + deleted-file guards to Runner pre-QA cuts first-pass bounce-backs by ≥ 15%.
+3. **2026-12-14 — Rule-based gate checks a build against its card's process rules before the LLM** *(Recommended Option A)*
+   - *Hypothesis:* Checking diff scope, RED proof, and test-log presence deterministically before LLM QA saves ~28% QA token spend.
+
+## Active Backlog & Closed Probes
+- **\`P-006\` (Done):** *Do frontier models adopt answers they just rejected?* — **H1 rejected (0/230)**. Spawned **\`P-010\`** (tool-call self-trust probe, \`ready\`).
+- **\`RD-2026-12-12\` & \`RD-2026-12-13\` (\`ready\`):** Post-compaction tool-call policy gate (staged as \`RD-POST-COMPACT-GATE\`) and SpecMut clause-mutation test coverage gate.`,
+    '/demo/files/rd-traj-findings.md': `# FINDINGS.md — RD-TRAJ Trajectory-Health Scoring (TUE / PDD / RAC)
+
+- **Origin:** \`DISCUSS: Pick: trajectory-health scoring\` (Option A approved → \`RD-TRAJ-BUILD\` → \`RD-TRAJ-RUN\`)
+- **Dataset:** 30 real historical \`Software Factory\` build trajectories (19 first-pass QA \`PASS\`, 11 QA \`FAIL\` bounce-backs)
+- **Unit Harness:** 34/34 deterministic stubbed tests green in \`RD-TRAJ-BUILD\`
+- **Decision Gate:** Auto-abort/re-route gate requires **AUROC ≥ 0.70** on held-out QA verdicts
+
+## Metric Results (30-Trace Replay)
+| Metric | Meaning | Observed AUROC | Kill Bar |
+|---|---|---:|---:|
+| **TUE** | Token Utilization Efficiency | 0.61 | ≥ 0.70 |
+| **PDD** | Plan-Diff Divergence | 0.66 | ≥ 0.70 |
+| **RAC** | Retry Amplification Count | 0.58 | ≥ 0.70 |
+| **Composite** | Weighted TUE + PDD + RAC | **0.64** | **≥ 0.70** |
+
+## Verdict: **REJECT** (as an Automated Kill Gate)
+- Because composite **AUROC = 0.64 (< 0.70)**, we **REJECT** deploying trajectory-health scoring as an automated mid-run abort gate—too many healthy complex builds would be falsely terminated.
+
+## Why This Negative Result Still Improved the Factory
+1. **Permanent Telemetry Upgrade:** TUE, PDD, and RAC counters now log on every Runner trace at near-zero cost, giving \`Factory Retro\` objective visibility into thrashing builds.
+2. **Root-Cause Discovery:** High PDD (> 0.45) correlated strongly with oversized cards (> 3 acceptance areas), directly motivating **\`DISCUSS: Card size\`** and **\`SPEC-RULE-GATE\`**.`,
+  },
+};
+
 export const DEMO_SERVER_PRESETS: readonly DemoServerPreset[] = [
   HOME_OPS_PRESET,
   STRATEGY_SCIENCE_PRESET,
   LIM_CREATIVE_STUDIO_PRESET,
   INNER_CIRCLE_PRESET,
+  ARX_FACTORY_PRESET,
 ];
 
 export function getDemoPreset(serverId?: string | null): DemoServerPreset {

@@ -279,6 +279,7 @@ export const EIDOLON_VOICE_COHORTS: readonly (readonly string[])[] = [
   ['sophia', 'elena', 'samantha', 'rachel'],
   ['dotty', 'becky', 'debby', 'ivy'],
   ['iris', 'nova', 'alice', 'samantha'],
+  ['factory-architect', 'factory-runner', 'factory-qa', 'rd-scout', 'retro-panel'],
 ] as const;
 
 const PREFERRED_VOICE_NAMES_BY_PROFILE: Readonly<Record<string, readonly string[]>> = {
@@ -301,6 +302,12 @@ const PREFERRED_VOICE_NAMES_BY_PROFILE: Readonly<Record<string, readonly string[
   iris: ['ava', 'serena', 'moira', 'catherine', 'allison', 'fiona', 'susan'],
   nova: ['zoe', 'tessa', 'nicky', 'karen', 'kate', 'samantha', 'victoria'],
   alice: ['allison', 'martha', 'susan', 'fiona', 'catherine', 'moira', 'serena'],
+  // Arx Software Factory
+  'factory-architect': ['arthur', 'oliver', 'gordon', 'malcolm', 'evan', 'daniel', 'alex'],
+  'factory-runner': ['nathan', 'aaron', 'jamie', 'tom', 'lee', 'rishi', 'fred'],
+  'factory-qa': ['serena', 'catherine', 'martha', 'victoria', 'allison', 'karen', 'ava'],
+  'rd-scout': ['tessa', 'zoe', 'nicky', 'moira', 'samantha', 'fiona', 'kate'],
+  'retro-panel': ['rishi', 'malcolm', 'evan', 'gordon', 'susan', 'fiona', 'arthur'],
 };
 
 const NOVELTY_VOICE_RE =

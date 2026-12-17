@@ -22,6 +22,7 @@ import {
   type RelayCapabilities,
 } from '../lib/network/rest-client';
 import { normalizeServerUrl, validateCustomHeaders } from '../lib/protocol/address-parser';
+import { appQueryClient } from '../lib/query-client';
 import { appLockService } from '../lib/security/app-lock';
 import { credentialVault, type ServerCredentials } from '../lib/security/credential-vault';
 import { syncPreferencesToDom } from './preferences-store';
@@ -134,7 +135,12 @@ export async function bootstrapApp(): Promise<void> {
  * and hydrates all stores for the new tenant.
  */
 export async function activateServer(serverId: string): Promise<ScopedTenantContext> {
+  const prevServerId = $activeServer.get()?.id ?? tenantGuard.getActiveServerId();
   gatewaySocketPool.disconnectAll();
+  appQueryClient.clear();
+  if (prevServerId) {
+    tenantGuard.revokeObjectUrlsForServer(prevServerId);
+  }
   resetAllFeatureStores();
   $tofuConflict.set(null);
 
@@ -204,7 +210,12 @@ export async function activateServer(serverId: string): Promise<ScopedTenantCont
  * Seeds (if needed) and activates one of the 4 Built-In Demo Worlds.
  */
 export async function launchDemoWorld(presetId: DemoServerId = 'demo'): Promise<void> {
+  const prevServerId = $activeServer.get()?.id ?? tenantGuard.getActiveServerId();
   gatewaySocketPool.disconnectAll();
+  appQueryClient.clear();
+  if (prevServerId) {
+    tenantGuard.revokeObjectUrlsForServer(prevServerId);
+  }
   resetAllFeatureStores();
   const { server, context } = await seedDemoWorld(presetId);
   $workspaceGeneration.set(context.generation);
@@ -221,6 +232,8 @@ export async function resetActiveDemoWorld(): Promise<void> {
   const active = $activeServer.get();
   if (!active?.isDemo) return;
   gatewaySocketPool.disconnectAll();
+  appQueryClient.clear();
+  tenantGuard.revokeObjectUrlsForServer(active.id);
   resetAllFeatureStores();
   const { server, context } = await resetDemoServer(active.id as DemoServerId);
   $workspaceGeneration.set(context.generation);
@@ -314,6 +327,8 @@ export async function resolveTofuConflict(trustNewIdentity: boolean): Promise<vo
  */
 export async function removeServer(serverId: string): Promise<void> {
   const wasActive = $activeServer.get()?.id === serverId;
+  appQueryClient.clear();
+  tenantGuard.revokeObjectUrlsForServer(serverId);
   if (wasActive) {
     gatewaySocketPool.disconnectAll();
     resetAllFeatureStores();

@@ -1,5 +1,6 @@
-import { Copy, Download, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
-import { useState, type WheelEvent } from 'react';
+import { useStore } from '@nanostores/react';
+import { Copy, Download, Loader2, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
+import { useEffect, useMemo, useState, type WheelEvent } from 'react';
 
 import {
   Button,
@@ -10,6 +11,12 @@ import {
   DialogTitle,
   showToast,
 } from '@/components/ui';
+import { tenantGuard } from '@/lib/db/tenant-guard';
+import {
+  extractGatewayMediaPath,
+  loadOrFetchGatewayMediaDataUrl,
+} from '@/lib/security/media-cache';
+import { $activeServer } from '@/store';
 
 export interface ImageLightboxModalProps {
   open: boolean;
@@ -17,6 +24,8 @@ export interface ImageLightboxModalProps {
   src: string | null;
   title?: string;
   sizeBytes?: number;
+  filePath?: string;
+  profileName?: string;
 }
 
 function formatBytes(bytes?: number): string | null {
@@ -36,9 +45,71 @@ export function ImageLightboxModal({
   src,
   title = 'Image Preview',
   sizeBytes,
+  filePath,
+  profileName = 'default',
 }: ImageLightboxModalProps) {
+  const activeServer = useStore($activeServer);
   const [zoom, setZoom] = useState(1);
   const [dimensions, setDimensions] = useState<{ w: number; h: number } | null>(null);
+  const [cachedResult, setCachedResult] = useState<{
+    readonly key: string;
+    readonly url: string | null;
+  } | null>(null);
+
+  const gatewayTarget = useMemo(() => {
+    if (
+      !open ||
+      !activeServer ||
+      activeServer.isDemo ||
+      (src && (src.startsWith('data:') || src.startsWith('blob:')))
+    ) {
+      return null;
+    }
+    if (filePath) {
+      return { path: filePath, profile: profileName };
+    }
+    return src ? extractGatewayMediaPath(src, activeServer.baseUrl) : null;
+  }, [activeServer, filePath, open, profileName, src]);
+
+  const gatewayRequestKey =
+    gatewayTarget && activeServer
+      ? `${activeServer.id}:${gatewayTarget.profile ?? profileName}:${gatewayTarget.path}`
+      : null;
+
+  useEffect(() => {
+    if (!gatewayTarget || !activeServer || !gatewayRequestKey) {
+      return;
+    }
+
+    const ctx = tenantGuard.getCurrentContext();
+    if (!ctx || ctx.serverId !== activeServer.id) return;
+
+    let cancelled = false;
+    void loadOrFetchGatewayMediaDataUrl(
+      activeServer,
+      ctx,
+      gatewayTarget.profile ?? profileName,
+      gatewayTarget.path,
+    )
+      .then((loaded) => {
+        if (cancelled || tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
+        setCachedResult({ key: gatewayRequestKey, url: loaded.dataUrlOrText });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setCachedResult({ key: gatewayRequestKey, url: null });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeServer, gatewayRequestKey, gatewayTarget, profileName]);
+
+  const matchedCache =
+    gatewayRequestKey && cachedResult?.key === gatewayRequestKey ? cachedResult : null;
+  const loadingCached = Boolean(gatewayRequestKey && matchedCache === null);
+  const effectiveSrc = matchedCache?.url ?? src;
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
@@ -59,9 +130,9 @@ export function ImageLightboxModal({
   };
 
   const handleCopy = async () => {
-    if (!src) return;
+    if (!effectiveSrc) return;
     try {
-      await navigator.clipboard.writeText(src);
+      await navigator.clipboard.writeText(effectiveSrc);
       showToast({ title: 'Image link copied', variant: 'success' });
     } catch {
       showToast({ title: 'Clipboard unavailable', variant: 'warning' });
@@ -69,9 +140,9 @@ export function ImageLightboxModal({
   };
 
   const handleDownload = () => {
-    if (!src) return;
+    if (!effectiveSrc) return;
     const link = document.createElement('a');
-    link.href = src;
+    link.href = effectiveSrc;
     link.download = title.replace(/[^a-zA-Z0-9._-]+/g, '_') || 'image';
     link.rel = 'noopener noreferrer';
     document.body.appendChild(link);
@@ -108,9 +179,11 @@ export function ImageLightboxModal({
           onDoubleClick={handleDoubleClick}
           className="relative flex min-h-[320px] flex-1 items-center justify-center overflow-auto rounded-[var(--muse-radius-lg)] border border-[var(--muse-border)] bg-black/85 p-4"
         >
-          {src ? (
+          {loadingCached && !effectiveSrc ? (
+            <Loader2 className="h-6 w-6 animate-spin text-white/80" aria-hidden="true" />
+          ) : effectiveSrc ? (
             <img
-              src={src}
+              src={effectiveSrc}
               alt={title}
               onLoad={(e) => {
                 setDimensions({

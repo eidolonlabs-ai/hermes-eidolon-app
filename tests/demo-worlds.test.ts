@@ -1,7 +1,13 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { HermesDatabase } from '../src/lib/db/database';
-import type { CompanionRow } from '../src/lib/db/schema';
+import type {
+  CompanionRow,
+  ConversationRow,
+  CronJobRow,
+  KanbanTaskRow,
+  PendingDecisionRow,
+} from '../src/lib/db/schema';
 import {
   DEMO_SERVER_IDS,
   StaleWorkspaceGenerationError,
@@ -12,7 +18,7 @@ import { DEMO_SERVER_PRESETS } from '../src/lib/demo/demo-catalog';
 import { resetDemoServer, seedDemoWorld } from '../src/lib/demo/demo-seeder';
 import { DemoTransport } from '../src/lib/demo/demo-transport';
 
-describe('4 Built-In Interactive Offline Demo Worlds', () => {
+describe('5 Built-In Interactive Offline Demo Worlds', () => {
   let db: HermesDatabase;
   let vault: WebCredentialVault;
   let guard: TenantGuard;
@@ -30,8 +36,8 @@ describe('4 Built-In Interactive Offline Demo Worlds', () => {
     await db.delete();
   });
 
-  it('seeds all 4 demo worlds cleanly under TenantGuard with 4 companions, 2 rooms, and 8 Kanban tasks each', async () => {
-    expect(DEMO_SERVER_PRESETS).toHaveLength(4);
+  it('seeds all 5 demo worlds cleanly under TenantGuard with companions, rooms, Kanban tasks, routines, and analytics', async () => {
+    expect(DEMO_SERVER_PRESETS).toHaveLength(5);
 
     for (const presetId of DEMO_SERVER_IDS) {
       const { server, context, preset } = await seedDemoWorld(presetId, { db, guard });
@@ -40,17 +46,18 @@ describe('4 Built-In Interactive Offline Demo Worlds', () => {
       expect(context.serverId).toBe(presetId);
 
       const companions = await guard.listRows(context, 'companions');
-      expect(companions).toHaveLength(4);
+      expect(companions).toHaveLength(preset.companions.length);
 
       const conversations = await guard.listRows(context, 'conversations');
-      // 4 direct main chats + 2 group rooms
-      expect(conversations).toHaveLength(6);
+      // Direct main chats + group rooms
+      expect(conversations).toHaveLength(preset.companions.length + preset.rooms.length);
 
       const decisions = await guard.listRows(context, 'pendingDecisions');
       expect(decisions).toHaveLength(1);
 
+      const expectedTaskCount = preset.boards.reduce((sum, board) => sum + board.tasks.length, 0);
       const tasks = await guard.listRows(context, 'kanbanTasks');
-      expect(tasks).toHaveLength(8);
+      expect(tasks).toHaveLength(expectedTaskCount);
 
       const jobs = await guard.listRows(context, 'cronJobs');
       expect(jobs.length).toBe(preset.routines.length);
@@ -59,6 +66,106 @@ describe('4 Built-In Interactive Offline Demo Worlds', () => {
       expect(usage.daily).toHaveLength(90);
       expect(usage.totals.total_sessions).toBeGreaterThan(0);
     }
+  });
+
+  it('seeds Arx Software Factory (demo-arx) with 6 companions, 3 Kanban boards (19 cards), 2 rooms, 6 routines, and strict tenant isolation', async () => {
+    const { context: arxCtx, preset } = await seedDemoWorld('demo-arx', { db, guard });
+
+    const companions = await guard.listRows<'companions', CompanionRow>(arxCtx, 'companions');
+    expect(companions).toHaveLength(6);
+    expect(companions.map((c) => c.profileName).toSorted()).toEqual([
+      'default',
+      'factory-architect',
+      'factory-qa',
+      'factory-runner',
+      'rd-scout',
+      'retro-panel',
+    ]);
+
+    const boards = transport.listKanbanBoards('demo-arx');
+    expect(boards.map((b) => b.slug)).toEqual(['software-factory', 'rd-lab', 'research-analysis']);
+
+    const tasks = await guard.listRows<'kanbanTasks', KanbanTaskRow>(arxCtx, 'kanbanTasks');
+    expect(tasks).toHaveLength(19);
+    const factoryTasks = tasks.filter((t) => t.boardSlug === 'software-factory');
+    const rdTasks = tasks.filter((t) => t.boardSlug === 'rd-lab');
+    const researchTasks = tasks.filter((t) => t.boardSlug === 'research-analysis');
+    expect(factoryTasks).toHaveLength(8);
+    expect(rdTasks).toHaveLength(8);
+    expect(researchTasks).toHaveLength(3);
+    expect(new Set(factoryTasks.map((t) => t.status))).toEqual(
+      new Set(['triage', 'todo', 'ready', 'running', 'review', 'blocked', 'done']),
+    );
+    expect(new Set(rdTasks.map((t) => t.status))).toEqual(new Set(['triage', 'ready', 'done']));
+    expect(new Set(researchTasks.map((t) => t.status))).toEqual(new Set(['running', 'done']));
+
+    const activeRuns = tasks.filter((t) => t.currentRunId !== undefined);
+    expect(activeRuns.map((t) => t.taskId).toSorted()).toEqual(['DUAL-REVIEW', 'RD-TRAJ-RUN']);
+    const trajRun = activeRuns.find((t) => t.taskId === 'RD-TRAJ-RUN');
+    expect(trajRun?.progressDone).toBe(3);
+    expect(trajRun?.progressTotal).toBe(5);
+    const dualReview = activeRuns.find((t) => t.taskId === 'DUAL-REVIEW');
+    expect(dualReview?.progressDone).toBe(2);
+    expect(dualReview?.progressTotal).toBe(4);
+
+    const conversations = await guard.listRows<'conversations', ConversationRow>(
+      arxCtx,
+      'conversations',
+    );
+    const rooms = conversations.filter((c) => c.isRoom);
+    expect(rooms).toHaveLength(2);
+    expect(rooms.map((r) => r.title).toSorted()).toEqual(['Daily Factory Retro', 'War Room']);
+
+    const jobs = await guard.listRows<'cronJobs', CronJobRow>(arxCtx, 'cronJobs');
+    expect(jobs).toHaveLength(6);
+    const doorbell = jobs.find((j) => j.name === 'Factory Doorbell');
+    expect(doorbell?.paused).toBe(true);
+    expect(doorbell?.state).toBe('paused');
+    expect(jobs.filter((j) => !j.paused)).toHaveLength(5);
+
+    const decisions = await guard.listRows<'pendingDecisions', PendingDecisionRow>(
+      arxCtx,
+      'pendingDecisions',
+    );
+    expect(decisions).toHaveLength(1);
+    expect(decisions[0]?.title).toBe(
+      'Approve Weekly R&D Pick: Stage Pre-LLM Rule Gate Prototype?',
+    );
+
+    expect(await transport.readDemoDocument(arxCtx, '/demo/files/factory-retro-report.md')).toContain(
+      'RETRO-ROLES-FALLBACK',
+    );
+    expect(
+      await transport.readDemoDocument(arxCtx, '/demo/files/rd-scout-daily-brief.md'),
+    ).toContain('arXiv 2611.23275');
+    expect(await transport.readDemoDocument(arxCtx, '/demo/files/rd-traj-findings.md')).toContain(
+      'REJECT',
+    );
+
+    // Persona-authentic streaming reply & War Room turn
+    const arxReply = await transport.streamDirectMessage(
+      arxCtx,
+      'default',
+      preset.defaultMainSessionKey,
+      'Give me the status on RD-TRAJ-RUN',
+    );
+    expect(arxReply.content).toContain('RD-TRAJ-RUN');
+
+    const warRoomReplies = await transport.sendRoomMessage(
+      arxCtx,
+      'room-arx-war-room',
+      '@factory-qa @factory-runner status check',
+    );
+    expect(warRoomReplies).toHaveLength(2);
+    expect(warRoomReplies.map((m) => m.actorProfile)).toEqual(['factory-runner', 'factory-qa']);
+
+    // Strict tenant isolation when switching away from demo-arx
+    const { context: homeCtx } = await seedDemoWorld('demo', { db, guard });
+    await expect(
+      transport.streamDirectMessage(arxCtx, 'default', preset.defaultMainSessionKey, 'stale write'),
+    ).rejects.toThrow(StaleWorkspaceGenerationError);
+    const homeCompanions = await guard.listRows<'companions', CompanionRow>(homeCtx, 'companions');
+    expect(homeCompanions.map((c) => c.displayName)).not.toContain('Arx');
   });
 
   it('enforces strict tenant isolation when switching between demo worlds', async () => {

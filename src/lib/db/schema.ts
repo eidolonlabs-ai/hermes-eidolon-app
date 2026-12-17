@@ -6,7 +6,7 @@
 export type ServerAuthType = 'none' | 'pkce' | 'password' | 'session_token';
 
 export interface SavedServerRow {
-  /** Random local UUID (or demo preset ID: 'demo' | 'demo-strategy' | 'demo-muses' | 'demo-circle'). Never derived from `install_id`. */
+  /** Random local UUID (or demo preset ID: 'demo' | 'demo-strategy' | 'demo-muses' | 'demo-circle' | 'demo-arx'). Never derived from `install_id`. */
   id: string;
   name: string;
   baseUrl: string;

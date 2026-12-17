@@ -97,6 +97,7 @@ export async function loadCompanions(): Promise<CompanionRow[]> {
 
   if (server.isDemo) {
     const rows = await tenantGuard.listRows<'companions', CompanionRow>(ctx, 'companions');
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
     $companions.set(rows);
     const active = rows.find((c) => c.active) ?? rows[0];
     if (active) $selectedProfileName.set(active.profileName);
@@ -105,11 +106,13 @@ export async function loadCompanions(): Promise<CompanionRow[]> {
 
   // Load cached first
   const cached = await tenantGuard.listRows<'companions', CompanionRow>(ctx, 'companions');
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
   if (cached.length > 0) $companions.set(cached);
 
   try {
     const socket = await gatewaySocketPool.ensureSocket(server);
     const raw = await socket.call('profiles.list', {});
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
     if (isJsonObject(raw) && Array.isArray(raw['profiles'])) {
       const profiles = raw['profiles'] as unknown as ProfileDto[];
       const activeName = readString(raw['active']);
@@ -138,6 +141,7 @@ export async function loadCompanions(): Promise<CompanionRow[]> {
         };
       });
       await tenantGuard.bulkPutRows(ctx, 'companions', rows);
+      if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
       $companions.set(rows);
       if (activeName) $selectedProfileName.set(activeName);
 
@@ -167,6 +171,7 @@ export async function loadCompanions(): Promise<CompanionRow[]> {
               updatedAt: Date.now(),
             };
             await tenantGuard.putRow(ctx, 'companions', updated);
+            if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
             $companions.set(
               $companions.get().map((c) => (c.profileName === row.profileName ? updated : c)),
             );
@@ -190,11 +195,13 @@ export async function loadCompanionSoul(profile: string): Promise<string> {
 
   if (server.isDemo) {
     const md = await demoTransport.getSoulMarkdown(ctx, profile);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return '';
     $activeSoulMarkdown.set(md);
     return md;
   }
 
   const resp = await hermesRestClient.getProfileSoul(server, profile);
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return '';
   $activeSoulMarkdown.set(resp.content);
   return resp.content;
 }
@@ -307,6 +314,7 @@ export async function loadCompanionMind(profile: string): Promise<void> {
     );
     const profileSkills = allSkills.filter((s) => s.profileName === profile);
     const curator = await demoTransport.getCuratorStatus(ctx);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
 
     $companionSkills.set(profileSkills);
     $curatorStatus.set(curator);
@@ -349,6 +357,7 @@ export async function loadCompanionMind(profile: string): Promise<void> {
     hermesRestClient.listSkills(server, profile),
     hermesRestClient.getCuratorStatus(server, profile),
   ]);
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
 
   $learningGraph.set(graph);
   $curatorStatus.set(curator);
@@ -367,6 +376,7 @@ export async function loadCompanionMind(profile: string): Promise<void> {
     updatedAt: now,
   }));
   await tenantGuard.bulkPutRows(ctx, 'companionSkills', skillRows);
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
   $companionSkills.set(skillRows);
 }
 
@@ -461,30 +471,36 @@ export async function loadUsageAnalytics(
   profile?: string,
 ): Promise<UsageAnalyticsResponse | null> {
   const server = $activeServer.get();
-  if (!server) return null;
+  const ctx = tenantGuard.getCurrentContext();
+  if (!server || !ctx) return null;
 
   if (server.isDemo) {
     const usage = demoTransport.getUsageAnalytics(server.id as DemoServerId, days, profile);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return null;
     $usageAnalytics.set(usage);
     return usage;
   }
 
   const usage = await hermesRestClient.getUsageAnalytics(server, days, profile);
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return null;
   $usageAnalytics.set(usage);
   return usage;
 }
 
 export async function loadMcpServers(profile?: string): Promise<McpServerDto[]> {
   const server = $activeServer.get();
-  if (!server) return [];
+  const ctx = tenantGuard.getCurrentContext();
+  if (!server || !ctx) return [];
 
   if (server.isDemo) {
     const list = demoTransport.getDemoMcpServers();
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
     $mcpServers.set(list);
     return list;
   }
 
   const list = await hermesRestClient.listMcpServers(server, profile);
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
   $mcpServers.set(list);
   return list;
 }
@@ -510,19 +526,29 @@ export async function startMcpOAuth(
 
 export async function loadConnectedApps(profile = 'default'): Promise<ConnectedAppsState> {
   const server = $activeServer.get();
-  if (!server) return { loaded: true, available: false, apps: [] };
+  const ctx = tenantGuard.getCurrentContext();
+  if (!server || !ctx) return { loaded: true, available: false, apps: [] };
 
   if (server.isDemo) {
     const state = demoTransport.getDemoConnectedApps();
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) {
+      return { loaded: false, available: false, apps: [] };
+    }
     $connectedApps.set(state);
     return state;
   }
 
   try {
     const state = await gatewaySocketPool.fetchConnectedApps(server, profile);
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) {
+      return { loaded: false, available: false, apps: [] };
+    }
     $connectedApps.set(state);
     return state;
   } catch (err) {
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) {
+      return { loaded: false, available: false, apps: [] };
+    }
     const fallback: ConnectedAppsState = {
       loaded: true,
       available: false,

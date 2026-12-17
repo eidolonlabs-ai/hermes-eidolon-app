@@ -1,13 +1,15 @@
 import { useStore } from '@nanostores/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 import { Toaster } from '@/components/ui';
 import { OnboardingScreen } from '@/features/onboarding';
+import { appQueryClient } from '@/lib/query-client';
 import { appLockService } from '@/lib/security/app-lock';
 import {
   $activeServer,
   $bootstrapped,
+  $workspaceGeneration,
   bootstrapApp,
   syncPreferencesToDom,
 } from '@/store';
@@ -16,18 +18,10 @@ import { AppLockOverlay } from './AppLockOverlay';
 import { MuseShellLayout } from './MuseShellLayout';
 import { TofuIdentityConflictModal } from './TofuIdentityConflictModal';
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      retry: 1,
-      staleTime: 15_000,
-    },
-  },
-});
-
 function AppShellRoot() {
   const bootstrapped = useStore($bootstrapped);
   const activeServer = useStore($activeServer);
+  const workspaceGeneration = useStore($workspaceGeneration);
 
   useEffect(() => {
     syncPreferencesToDom();
@@ -71,7 +65,7 @@ function AppShellRoot() {
   return (
     <>
       {activeServer ? (
-        <MuseShellLayout key={activeServer.id} />
+        <MuseShellLayout key={`${activeServer.id}:${workspaceGeneration}`} />
       ) : (
         <OnboardingScreen mode="initial" />
       )}
@@ -84,7 +78,7 @@ function AppShellRoot() {
 
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={appQueryClient}>
       <AppShellRoot />
     </QueryClientProvider>
   );
