@@ -4,25 +4,25 @@ import {
   KanbanWorkflow,
   normalizeCronJobsResponse,
   normalizeKanbanBoardColumns,
-} from '../src/lib/protocol/dtos';
+} from '@arx/core/lib/protocol/dtos';
 import {
   completeFromCallbackUrl,
   createPkceSession,
-} from '../src/lib/network/pkce-auth';
+} from '@arx/core/lib/network/pkce-auth';
 import {
   DuplicateInstallIdError,
   HermesRestClient,
   TofuIdentityConflictError,
   fetchStatusAnonymously,
   verifyTofuInstallId,
-} from '../src/lib/network/rest-client';
+} from '@arx/core/lib/network/rest-client';
 import {
   ExtraForbiddenFieldError,
   GatewayProfileSocket,
   buildStrictServerRequestResponse,
   type WebSocketLike,
-} from '../src/lib/network/gateway-socket-pool';
-import { WebCredentialVault, redactSecrets } from '../src/lib/security/credential-vault';
+} from '@arx/core/lib/network/gateway-socket-pool';
+import { WebCredentialVault, redactSecrets } from '@arx/core/lib/security/credential-vault';
 
 class MockWebSocket implements WebSocketLike {
   readyState = 1;

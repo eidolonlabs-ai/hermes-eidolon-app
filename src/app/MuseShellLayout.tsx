@@ -29,18 +29,19 @@ import {
   SheetContent,
   StatusIndicator,
   type StatusKind,
-} from '@/components/ui';
-import { AttentionSheet } from '@/features/attention';
-import { ChatsHubView, DirectChatView } from '@/features/chats';
-import { CompanionProfileView, ModelPickerModal } from '@/features/companions';
-import { MediaLibraryView } from '@/features/library';
-import { DemoServerPickerModal, OnboardingScreen } from '@/features/onboarding';
-import { CreateRoomModal, RoomConversationView } from '@/features/rooms';
-import { GlobalSearchView } from '@/features/search';
-import { SettingsModal } from '@/features/settings';
-import { AmbientVoiceOverlay } from '@/features/voice';
-import { WorkHubView } from '@/features/work';
-import { cn } from '@/lib/utils/cn';
+} from '@arx/ui/components/ui';
+import { AttentionSheet } from '@arx/ui/features/attention';
+import { ChatsHubView, DirectChatView } from '@arx/ui/features/chats';
+import { CompanionProfileView, ModelPickerModal } from '@arx/ui/features/companions';
+import { MediaLibraryView } from '@arx/ui/features/library';
+import { DemoServerPickerModal, OnboardingScreen } from '@arx/ui/features/onboarding';
+import { CreateRoomModal, RoomConversationView } from '@arx/ui/features/rooms';
+import { GlobalSearchView } from '@arx/ui/features/search';
+import { SettingsModal } from '@arx/ui/features/settings';
+import { AmbientVoiceOverlay } from '@arx/ui/features/voice';
+import { WorkHubView } from '@arx/ui/features/work';
+import { DemoModeBanner } from '@arx/ui/shell/DemoModeBanner';
+import { cn } from '@arx/core/lib/utils/cn';
 import {
   $activeServer,
   $attentionBadgeCount,
@@ -56,9 +57,7 @@ import {
   openRoom,
   sendMessage,
   type ConnectionState,
-} from '@/store';
-
-import { DemoModeBanner } from './DemoModeBanner';
+} from '@arx/core/store';
 
 type PrimaryTab = 'chats' | 'work' | 'library' | 'search';
 
@@ -712,6 +711,7 @@ export function MuseShellLayout() {
         <DialogContent size="lg" className="p-0 overflow-hidden">
           <OnboardingScreen
             mode="add"
+            appTitle="Hermes by Eidolon"
             onComplete={() => setAddServerOpen(false)}
             onCancel={() => setAddServerOpen(false)}
           />

@@ -5,7 +5,7 @@ import {
   normalizeServerUrl,
   toWebSocketUrl,
   validateCustomHeaders,
-} from '../src/lib/protocol/address-parser';
+} from '@arx/core/lib/protocol/address-parser';
 
 describe('address-parser', () => {
   it('infers http:// for loopback, .local, RFC1918, and Tailscale CGNAT, and https:// for public hosts', () => {

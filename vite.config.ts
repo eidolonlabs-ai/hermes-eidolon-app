@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { arxRelayVitePlugin } from '@arx/relay/vite-plugin';
 import babel from '@rolldown/plugin-babel';
 import tailwindcss from '@tailwindcss/vite';
 import react, { reactCompilerPreset } from '@vitejs/plugin-react';
@@ -27,8 +28,7 @@ export default defineConfig(async () => {
   ];
 
   if (process.env.HERMES_STATIC_ONLY !== '1') {
-    const { hermesRelayVitePlugin } = await import('./server/vite-plugin.ts');
-    plugins.push(hermesRelayVitePlugin());
+    plugins.push(arxRelayVitePlugin());
   }
 
   return {

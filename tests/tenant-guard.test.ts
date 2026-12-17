@@ -1,16 +1,16 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HermesDatabase } from '../src/lib/db/database';
+import { HermesDatabase } from '@arx/core/lib/db/database';
 import {
   RlsTenantViolationError,
   StaleWorkspaceGenerationError,
   TenantGuard,
-} from '../src/lib/db/tenant-guard';
-import { WebCredentialVault } from '../src/lib/security/credential-vault';
+} from '@arx/core/lib/db/tenant-guard';
+import { WebCredentialVault } from '@arx/core/lib/security/credential-vault';
 import {
   getCachedGatewayMedia,
   putCachedGatewayMedia,
-} from '../src/lib/security/media-cache';
+} from '@arx/core/lib/security/media-cache';
 
 describe('TenantGuard & 12-table IndexedDB RLS', () => {
   let db: HermesDatabase;

@@ -6,7 +6,7 @@ import {
   inspectUntrustedLink,
   mayOpenLink,
   shouldAutoLoadImage,
-} from '../src/lib/security/remote-content-policy';
+} from '@arx/core/lib/security/remote-content-policy';
 
 describe('RemoteContentPolicy', () => {
   it('blocks javascript:, data:, file:, tel: and allows http:, https:, mailto:', () => {

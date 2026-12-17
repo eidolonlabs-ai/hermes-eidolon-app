@@ -2,21 +2,21 @@ import { useStore } from '@nanostores/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
-import { Toaster } from '@/components/ui';
-import { OnboardingScreen } from '@/features/onboarding';
-import { appQueryClient } from '@/lib/query-client';
-import { appLockService } from '@/lib/security/app-lock';
+import { appQueryClient } from '@arx/core/lib/query-client';
+import { appLockService } from '@arx/core/lib/security/app-lock';
 import {
   $activeServer,
   $bootstrapped,
   $workspaceGeneration,
   bootstrapApp,
   syncPreferencesToDom,
-} from '@/store';
+} from '@arx/core/store';
+import { Toaster } from '@arx/ui/components/ui';
+import { OnboardingScreen } from '@arx/ui/features/onboarding';
+import { AppLockOverlay } from '@arx/ui/shell/AppLockOverlay';
+import { TofuIdentityConflictModal } from '@arx/ui/shell/TofuIdentityConflictModal';
 
-import { AppLockOverlay } from './AppLockOverlay';
 import { MuseShellLayout } from './MuseShellLayout';
-import { TofuIdentityConflictModal } from './TofuIdentityConflictModal';
 
 function AppShellRoot() {
   const bootstrapped = useStore($bootstrapped);
@@ -67,7 +67,12 @@ function AppShellRoot() {
       {activeServer ? (
         <MuseShellLayout key={`${activeServer.id}:${workspaceGeneration}`} />
       ) : (
-        <OnboardingScreen mode="initial" />
+        <OnboardingScreen
+          mode="initial"
+          appTitle="Hermes by Eidolon"
+          appSubtitle="Connect to your self-hosted Hermes Agent server or explore an offline demo world."
+          logoUrl="/icons/hermes-icon.png"
+        />
       )}
       <AppLockOverlay />
       <TofuIdentityConflictModal />
