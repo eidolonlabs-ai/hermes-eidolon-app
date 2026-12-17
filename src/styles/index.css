@@ -1,0 +1,62 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+@import "katex/dist/katex.min.css";
+@import "./muse-tokens.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--muse-bg);
+    color: var(--muse-text-primary);
+    font-family: var(--muse-font-body, var(--muse-font-sans));
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--muse-font-heading, var(--muse-font-display));
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--muse-font-mono);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand-violet-500);
+    outline-offset: 2px;
+  }
+}
+
+/* Subtle custom scrollbars aligned to Muse tokens */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--muse-border) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--muse-border);
+  border-radius: 9999px;
+}

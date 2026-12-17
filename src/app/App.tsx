@@ -1,0 +1,93 @@
+import { useStore } from '@nanostores/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useEffect } from 'react';
+
+import { Toaster } from '@/components/ui';
+import { OnboardingScreen } from '@/features/onboarding';
+import { appLockService } from '@/lib/security/app-lock';
+import {
+  $activeServer,
+  $bootstrapped,
+  bootstrapApp,
+  syncPreferencesToDom,
+} from '@/store';
+
+import { AppLockOverlay } from './AppLockOverlay';
+import { MuseShellLayout } from './MuseShellLayout';
+import { TofuIdentityConflictModal } from './TofuIdentityConflictModal';
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      staleTime: 15_000,
+    },
+  },
+});
+
+function AppShellRoot() {
+  const bootstrapped = useStore($bootstrapped);
+  const activeServer = useStore($activeServer);
+
+  useEffect(() => {
+    syncPreferencesToDom();
+    void bootstrapApp();
+
+    const handleActivity = () => {
+      appLockService.recordActivity();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        appLockService.handleVisibilityHidden();
+      } else {
+        appLockService.recordActivity();
+      }
+    };
+
+    window.addEventListener('pointerdown', handleActivity, { passive: true });
+    window.addEventListener('keydown', handleActivity, { passive: true });
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.removeEventListener('pointerdown', handleActivity);
+      window.removeEventListener('keydown', handleActivity);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  if (!bootstrapped) {
+    return (
+      <div className="flex h-dvh w-full flex-col items-center justify-center gap-4 bg-[var(--muse-bg)] text-[var(--muse-text-primary)]">
+        <img
+          src="/icons/hermes-icon.png"
+          alt="Hermes by Eidolon"
+          className="h-16 w-16 rounded-2xl object-cover shadow-lg ring-1 ring-[var(--brand-violet-500)]/40"
+        />
+        <p className="text-sm text-[var(--muse-text-secondary)]">Loading Hermes by Eidolon…</p>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {activeServer ? (
+        <MuseShellLayout key={activeServer.id} />
+      ) : (
+        <OnboardingScreen mode="initial" />
+      )}
+      <AppLockOverlay />
+      <TofuIdentityConflictModal />
+      <Toaster />
+    </>
+  );
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <AppShellRoot />
+    </QueryClientProvider>
+  );
+}
+
+export default App;
