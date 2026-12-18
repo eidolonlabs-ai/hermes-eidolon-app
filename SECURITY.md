@@ -2,7 +2,7 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in **Hermes by Eidolon (Web App)**, please report it privately via GitHub Security Advisories or email **security@eidolonlabs.ai**. Do not open a public issue or PR for security-sensitive findings.
+If you discover a security vulnerability in **Eidolon for Hermes (Web App)**, please report it privately via GitHub Security Advisories or email **security@eidolonlabs.ai**. Do not open a public issue or PR for security-sensitive findings.
 
 ## Security Architecture
 

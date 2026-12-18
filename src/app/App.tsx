@@ -54,10 +54,10 @@ function AppShellRoot() {
       <div className="flex h-dvh w-full flex-col items-center justify-center gap-4 bg-[var(--muse-bg)] text-[var(--muse-text-primary)]">
         <img
           src="/icons/hermes-icon.png"
-          alt="Hermes by Eidolon"
+          alt="Eidolon for Hermes"
           className="h-16 w-16 rounded-2xl object-cover shadow-lg ring-1 ring-[var(--brand-violet-500)]/40"
         />
-        <p className="text-sm text-[var(--muse-text-secondary)]">Loading Hermes by Eidolon…</p>
+        <p className="text-sm text-[var(--muse-text-secondary)]">Loading Eidolon for Hermes…</p>
       </div>
     );
   }
@@ -69,7 +69,7 @@ function AppShellRoot() {
       ) : (
         <OnboardingScreen
           mode="initial"
-          appTitle="Hermes by Eidolon"
+          appTitle="Eidolon for Hermes"
           appSubtitle="Connect to your self-hosted Hermes Agent server or explore an offline demo world."
           logoUrl="/icons/hermes-icon.png"
         />

@@ -1,4 +1,6 @@
-# Hermes by Eidolon (Web App)
+# Eidolon for Hermes (Web App)
+
+> *Not affiliated with or endorsed by Nous Research.*
 
 TypeScript web application companion for self-hosted **Hermes Agent** servers (`hermes webapp`), built with React 19, TypeScript, Tailwind CSS v4, Nanostores, Dexie IndexedDB, and the Muse 5-canvas design system.
 

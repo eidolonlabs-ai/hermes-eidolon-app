@@ -1,6 +1,6 @@
 {
-  "name": "Hermes by Eidolon",
-  "short_name": "Hermes",
+  "name": "Eidolon for Hermes",
+  "short_name": "Eidolon",
   "description": "Companion web app for self-hosted Hermes Agent servers",
   "start_url": "/",
   "scope": "/",

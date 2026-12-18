@@ -1,4 +1,4 @@
-# Hermes by Eidolon (Web App) — Agent Guide
+# Eidolon for Hermes (Web App) — Agent Guide
 
 TypeScript web application companion for self-hosted **Hermes Agent** servers, providing feature parity with `hermes-eidolon-ios` and `hermes-eidolon-android` across mobile, tablet, and desktop viewports.
 
@@ -57,4 +57,5 @@ pnpm run test:e2e      # Playwright desktop & mobile E2E tests
 - **Message content is untrusted:** Sanitize all rendered HTML with DOMPurify, enforce `RemoteContentPolicy` for links (`http:`, `https:`, `mailto:` only) and external images (tap-to-load, `credentials: 'omit'`, `referrerPolicy: 'no-referrer'`, 25 MiB cap).
 - **Relay security:** `server/relay.ts` must strip browser `Origin`, `Referer`, `Cookie`, and hop-by-hop headers, block cloud metadata IPs (`169.254.169.254`), and enforce `Content-Security-Policy: sandbox`, `X-Content-Type-Options: nosniff`, and `Cache-Control: no-store`.
 - **Never commit secrets:** Do not commit `.firebaserc`, `.env*`, tokens, or personal server URLs.
+- **Wire protocol drift (`hermes-gateway-v1`):** Prefer canonical `x-canonical-methods`, gate new request params on `runtime.describe` / `client.hello` capabilities (upstream enforces `extra="forbid"` → `4000`/`4001`), and decode responses/events leniently (ignore unknown keys). Canonical watch targets and drift-check runbook live in `arx-platform/docs/WIRE_PROTOCOL_DRIFT.md`.
 - **CI hygiene:** Pin all GitHub Actions in `.github/workflows/` to full 40-character commit SHAs with least-privilege `permissions`.

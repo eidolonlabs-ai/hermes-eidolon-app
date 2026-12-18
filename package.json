@@ -2,7 +2,7 @@
   "name": "hermes-eidolon-app",
   "version": "1.0.0",
   "private": true,
-  "description": "Hermes by Eidolon — TypeScript web application companion for self-hosted Hermes Agent servers",
+  "description": "Eidolon for Hermes — TypeScript web application companion for self-hosted Hermes Agent servers",
   "type": "module",
   "license": "MIT",
   "packageManager": "pnpm@12.15.0",

@@ -30,7 +30,7 @@ function attachErrorGuards(page: Page): {
 
 async function launchHomeOpsDemo(page: Page): Promise<void> {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Hermes by Eidolon' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Eidolon for Hermes' })).toBeVisible();
   await page.getByRole('button', { name: /Try Demo Mode/i }).click();
   await expect(page.getByRole('heading', { name: /Explore Interactive Demo Worlds/i })).toBeVisible();
   await page.getByRole('button', { name: /Hermes Home Ops/i }).click();
@@ -39,7 +39,7 @@ async function launchHomeOpsDemo(page: Page): Promise<void> {
   );
 }
 
-test.describe('Hermes by Eidolon — Desktop E2E', () => {
+test.describe('Eidolon for Hermes — Desktop E2E', () => {
   test.beforeEach(({ viewport }) => {
     test.skip(!viewport || viewport.width < 1200, 'Desktop-only full workspace suite');
   });
@@ -265,7 +265,7 @@ test.describe('Hermes by Eidolon — Desktop E2E', () => {
   });
 });
 
-test.describe('Hermes by Eidolon — Mobile E2E', () => {
+test.describe('Eidolon for Hermes — Mobile E2E', () => {
   test.beforeEach(({ viewport }) => {
     test.skip(!viewport || viewport.width >= 768, 'Mobile-only responsive suite');
   });

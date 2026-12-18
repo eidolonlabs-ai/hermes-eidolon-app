@@ -326,7 +326,7 @@ export function MuseShellLayout() {
         <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--muse-border)] bg-[var(--muse-card)]">
           <img
             src="/icons/hermes-icon.png"
-            alt="Hermes by Eidolon"
+            alt="Eidolon for Hermes"
             className="h-10 w-10 rounded-xl object-cover"
           />
         </div>
@@ -711,7 +711,7 @@ export function MuseShellLayout() {
         <DialogContent size="lg" className="p-0 overflow-hidden">
           <OnboardingScreen
             mode="add"
-            appTitle="Hermes by Eidolon"
+            appTitle="Eidolon for Hermes"
             onComplete={() => setAddServerOpen(false)}
             onCancel={() => setAddServerOpen(false)}
           />
