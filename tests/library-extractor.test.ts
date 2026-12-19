@@ -7,7 +7,7 @@ import {
   stripBalancedTrailingPunctuation,
   type LibraryExtractionMeta,
   type LibraryMessageInput,
-} from '@arx/core/lib/library/library-extractor';
+} from '@/lib/library/library-extractor';
 
 const BASE_META: LibraryExtractionMeta = {
   profileName: 'default',

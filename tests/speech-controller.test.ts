@@ -9,14 +9,14 @@ import {
   type SpeechSynthesisLike,
   type SpeechVoiceDescriptor,
   type UtteranceLike,
-} from '@arx/core/lib/voice/speech-controller';
+} from '@/lib/voice/speech-controller';
 import {
   DEFAULT_AUTO_RESUME_DELAY_MS,
   DEFAULT_SILENCE_COMMIT_MS,
   HandsFreeVoiceEngine,
   computeNormalizedRms,
   type SpeechRecognitionLike,
-} from '@arx/core/lib/voice/hands-free-engine';
+} from '@/lib/voice/hands-free-engine';
 
 function makeVoice(
   name: string,

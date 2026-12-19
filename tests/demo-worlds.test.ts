@@ -1,22 +1,22 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { HermesDatabase } from '@arx/core/lib/db/database';
+import { HermesDatabase } from '../src/lib/db/database';
 import type {
   CompanionRow,
   ConversationRow,
   CronJobRow,
   KanbanTaskRow,
   PendingDecisionRow,
-} from '@arx/core/lib/db/schema';
+} from '../src/lib/db/schema';
 import {
   DEMO_SERVER_IDS,
   StaleWorkspaceGenerationError,
   TenantGuard,
-} from '@arx/core/lib/db/tenant-guard';
-import { WebCredentialVault } from '@arx/core/lib/security/credential-vault';
-import { DEMO_SERVER_PRESETS } from '@arx/core/lib/demo/demo-catalog';
-import { resetDemoServer, seedDemoWorld } from '@arx/core/lib/demo/demo-seeder';
-import { DemoTransport } from '@arx/core/lib/demo/demo-transport';
+} from '../src/lib/db/tenant-guard';
+import { WebCredentialVault } from '../src/lib/security/credential-vault';
+import { DEMO_SERVER_PRESETS } from '../src/lib/demo/demo-catalog';
+import { resetDemoServer, seedDemoWorld } from '../src/lib/demo/demo-seeder';
+import { DemoTransport } from '../src/lib/demo/demo-transport';
 
 describe('5 Built-In Interactive Offline Demo Worlds', () => {
   let db: HermesDatabase;
