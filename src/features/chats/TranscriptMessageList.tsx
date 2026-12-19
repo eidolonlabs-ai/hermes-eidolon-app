@@ -88,7 +88,9 @@ function ToolCallGroup({
   defaultExpanded: boolean;
   showMemoryUpdates: boolean;
 }) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  // Follows the default (which folds when the turn ends) until the user toggles it.
+  const [override, setOverride] = useState<boolean | null>(null);
+  const expanded = override ?? defaultExpanded;
   const hasMemoryUpdate = tools.some(isMemoryOrSkillTool);
 
   return (
@@ -103,7 +105,7 @@ function ToolCallGroup({
       <div className="rounded-[var(--muse-radius-md)] border border-[var(--muse-border)] bg-[var(--muse-card)]/70">
         <button
           type="button"
-          onClick={() => setExpanded((prev) => !prev)}
+          onClick={() => setOverride(!expanded)}
           aria-expanded={expanded}
           className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-xs font-medium text-[var(--muse-text-secondary)] hover:text-[var(--muse-text-primary)] cursor-pointer"
         >
@@ -245,6 +247,17 @@ export function TranscriptMessageList({
   };
 
   const isBubbles = prefs.chatStyle === 'bubbles';
+  const isTurnLive = Boolean(streamingText || streamingPhase);
+  // Tool calls after the last user message belong to the turn in progress.
+  const liveToolGroupId = useMemo(() => {
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      const entry = entries[i];
+      if (!entry) continue;
+      if (entry.kind === 'tool_group') return entry.id;
+      if (entry.message.role === 'user') return null;
+    }
+    return null;
+  }, [entries]);
 
   return (
     <div className="relative flex-1 overflow-hidden">
@@ -272,7 +285,10 @@ export function TranscriptMessageList({
                 <ToolCallGroup
                   key={entry.id}
                   tools={entry.tools}
-                  defaultExpanded={prefs.showToolCallsDefault}
+                  defaultExpanded={
+                    prefs.showToolCallsDefault &&
+                    (!prefs.foldFinishedTurns || (isTurnLive && entry.id === liveToolGroupId))
+                  }
                   showMemoryUpdates={prefs.showMemoryUpdates}
                 />
               );

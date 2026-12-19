@@ -35,6 +35,7 @@ import {
   type UsageAnalyticsResponse,
   isJsonObject,
   readBoolean,
+  readNumber,
   readString,
 } from '../protocol/dtos';
 import { validateCustomHeaders } from '../protocol/address-parser';
@@ -110,6 +111,50 @@ export interface RestClientOptions {
 }
 
 const DEFAULT_REFRESH_LEAD_MS = 45_000;
+
+export type SessionArchiveFilter = 'exclude' | 'only' | 'include';
+
+/** Session sources that are automated runs, kept out of the chat list. */
+export const AUTOMATED_SESSION_SOURCES: readonly string[] = [
+  'cron',
+  'kanban',
+  'tool',
+  'oneshot',
+  'a2a',
+  'subagent',
+  'webhook',
+];
+
+export interface SessionMutationSnapshot {
+  readonly exists: boolean;
+  readonly revision: number;
+  readonly generation?: number;
+}
+
+function readSessionRows(raw: unknown): SessionSummaryDto[] {
+  if (Array.isArray(raw)) return raw as SessionSummaryDto[];
+  if (isJsonObject(raw) && Array.isArray(raw['sessions'])) {
+    return raw['sessions'] as unknown as SessionSummaryDto[];
+  }
+  return [];
+}
+
+/**
+ * Absolute expiry (ms) of a bearer response. `expires_at` is unix seconds on
+ * the wire (older builds sent ms); `expires_in` is a lifetime in seconds.
+ */
+export function resolveTokenExpiryMs(resp: {
+  readonly expires_at?: number;
+  readonly expires_in?: number;
+}): number | undefined {
+  if (typeof resp.expires_at === 'number' && Number.isFinite(resp.expires_at)) {
+    return resp.expires_at < 10_000_000_000 ? resp.expires_at * 1000 : resp.expires_at;
+  }
+  if (typeof resp.expires_in === 'number' && Number.isFinite(resp.expires_in)) {
+    return Date.now() + resp.expires_in * 1000;
+  }
+  return undefined;
+}
 
 /**
  * Verifies Phase 2 TOFU `install_id` pinning:
@@ -310,21 +355,6 @@ export class HermesRestClient {
   }
 
   /**
-   * Computes `expiresAtMs` from a `NativeBearerResponse`.
-   */
-  private computeExpiresAtMs(resp: NativeBearerResponse): number | undefined {
-    if (typeof resp.expires_at === 'number' && Number.isFinite(resp.expires_at)) {
-      return resp.expires_at < 1_000_000_000_000
-        ? resp.expires_at * 1000
-        : resp.expires_at;
-    }
-    if (typeof resp.expires_in === 'number' && Number.isFinite(resp.expires_in)) {
-      return Date.now() + resp.expires_in * 1000;
-    }
-    return undefined;
-  }
-
-  /**
    * Single-flight coalesced refresh per `server.id`. Concurrent callers share
    * the same in-flight refresh Promise.
    */
@@ -377,7 +407,7 @@ export class HermesRestClient {
         refreshToken: payload.refresh_token ?? creds.refreshToken,
         provider: payload.provider ?? creds.provider,
         userId: payload.user_id ?? creds.userId,
-        expiresAtMs: this.computeExpiresAtMs(payload),
+        expiresAtMs: resolveTokenExpiryMs(payload),
       };
 
       await this.vault.saveCredentials(server.id, updated);
@@ -585,21 +615,63 @@ export class HermesRestClient {
   async listSessions(
     server: ServerConnectionTarget,
     profile?: string,
-    options: { readonly includeArchived?: boolean; readonly limit?: number } = {},
+    options: {
+      readonly archived?: SessionArchiveFilter;
+      readonly limit?: number;
+      readonly excludeSources?: readonly string[];
+    } = {},
   ): Promise<SessionSummaryDto[]> {
     const params = new URLSearchParams();
     if (profile) params.set('profile', profile);
-    if (options.includeArchived) params.set('archived', 'true');
     if (options.limit) params.set('limit', String(options.limit));
-    const qs = params.toString();
-    const raw = await this.requestJson<unknown>(server, `/api/sessions${qs ? `?${qs}` : ''}`, {
+    params.set('order', 'recent');
+    // Upstream only accepts exclude | only | include here (anything else is a 400).
+    params.set('archived', options.archived ?? 'exclude');
+    const exclude = options.excludeSources ?? AUTOMATED_SESSION_SOURCES;
+    if (exclude.length > 0) params.set('exclude_sources', exclude.join(','));
+    const raw = await this.requestJson<unknown>(server, `/api/sessions?${params.toString()}`, {
       method: 'GET',
     });
-    if (Array.isArray(raw)) return raw as SessionSummaryDto[];
-    if (isJsonObject(raw) && Array.isArray(raw['sessions'])) {
-      return raw['sessions'] as SessionSummaryDto[];
+    return readSessionRows(raw);
+  }
+
+  /**
+   * Cross-profile chat list (`GET /api/profiles/sessions?profile=all`). Returns
+   * `null` when the host does not serve the aggregate (404/405) so the caller
+   * can fall back to per-profile `/api/sessions`.
+   */
+  async listAllProfileSessions(
+    server: ServerConnectionTarget,
+    options: {
+      readonly archived?: SessionArchiveFilter;
+      readonly limit?: number;
+      readonly excludeSources?: readonly string[];
+    } = {},
+  ): Promise<SessionSummaryDto[] | null> {
+    const params = new URLSearchParams({
+      profile: 'all',
+      limit: String(options.limit ?? 100),
+      min_messages: '1',
+      order: 'recent',
+      archived: options.archived ?? 'exclude',
+    });
+    const exclude = options.excludeSources ?? AUTOMATED_SESSION_SOURCES;
+    if (exclude.length > 0) params.set('exclude_sources', exclude.join(','));
+    const response = await this.withValidBearerRetry(
+      server,
+      `/api/profiles/sessions?${params.toString()}`,
+      { method: 'GET' },
+    );
+    if (response.status === 404 || response.status === 405) return null;
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw new HttpStatusError(
+        response.status,
+        `Request to /api/profiles/sessions failed (HTTP ${response.status})`,
+        text,
+      );
     }
-    return [];
+    return readSessionRows(await response.json());
   }
 
   async getSessionMessages(
@@ -644,7 +716,32 @@ export class HermesRestClient {
   }
 
   /**
-   * Fenced `PATCH /api/sessions/:id` with automatic 409 snapshot retry.
+   * Reads the fences a session mutation must carry. The owner refuses any
+   * PATCH/DELETE without `request_id` + `expected_revision` (409).
+   */
+  async getSessionMutationSnapshot(
+    server: ServerConnectionTarget,
+    sessionId: string,
+    profile?: string,
+  ): Promise<SessionMutationSnapshot> {
+    const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
+    const raw = await this.requestJson<unknown>(
+      server,
+      `/api/sessions/${encodeURIComponent(sessionId)}/mutation-snapshot${query}`,
+      { method: 'GET' },
+    );
+    const obj = isJsonObject(raw) ? raw : {};
+    return {
+      exists: obj['exists'] !== false,
+      revision: readNumber(obj['runtime_revision']) ?? 0,
+      generation: readNumber(obj['runtime_generation']),
+    };
+  }
+
+  /**
+   * Fenced `PATCH /api/sessions/:id`: snapshot -> PATCH with `request_id`,
+   * `expected_revision` and `expected_generation`. A 409 (someone else wrote
+   * first) re-reads the snapshot and retries once with the same `request_id`.
    */
   async patchSession(
     server: ServerConnectionTarget,
@@ -653,37 +750,43 @@ export class HermesRestClient {
       readonly title?: string;
       readonly pinned?: boolean;
       readonly archived?: boolean;
-      readonly expected_revision?: number;
     },
     profile?: string,
   ): Promise<MutationSnapshotDto> {
-    const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
-    const path = `/api/sessions/${encodeURIComponent(sessionId)}${query}`;
+    const path = `/api/sessions/${encodeURIComponent(sessionId)}`;
+    const requestId = crypto.randomUUID();
+    // Archiving a pinned chat also unpins it, matching the other clients.
+    const edits: Record<string, unknown> = { ...patch };
+    if (patch.archived === true && patch.pinned === undefined) edits['pinned'] = false;
 
-    const sendPatch = async (body: Record<string, unknown>): Promise<Response> =>
-      this.withValidBearerRetry(server, path, {
+    let response: Response | null = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const snapshot = await this.getSessionMutationSnapshot(server, sessionId, profile);
+      if (!snapshot.exists) {
+        throw new HttpStatusError(404, `Session ${sessionId} no longer exists.`);
+      }
+      const body: Record<string, unknown> = {
+        ...edits,
+        request_id: requestId,
+        expected_revision: snapshot.revision,
+      };
+      if (snapshot.generation !== undefined) body['expected_generation'] = snapshot.generation;
+      // The route takes the owning profile in the body, not the query string.
+      if (profile) body['profile'] = profile;
+      response = await this.withValidBearerRetry(server, path, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
-
-    let response = await sendPatch({ ...patch });
-    if (response.status === 409) {
-      const conflictBody = (await response.json().catch(() => ({}))) as MutationSnapshotDto;
-      const latestRevision = conflictBody.revision;
-      if (latestRevision !== undefined) {
-        response = await sendPatch({
-          ...patch,
-          expected_revision: latestRevision,
-        });
-      }
+      if (response.status !== 409) break;
     }
 
-    if (!response.ok) {
-      const text = await response.text().catch(() => '');
+    if (!response || !response.ok) {
+      const status = response?.status ?? 0;
+      const text = response ? await response.text().catch(() => '') : '';
       throw new HttpStatusError(
-        response.status,
-        `Failed to update session ${sessionId} (HTTP ${response.status})`,
+        status,
+        `Failed to update session ${sessionId} (HTTP ${status})`,
         text,
       );
     }
@@ -692,43 +795,42 @@ export class HermesRestClient {
   }
 
   /**
-   * Fenced `DELETE /api/sessions/:id` with automatic 409 snapshot retry.
+   * Fenced `DELETE /api/sessions/:id` (fences travel in the query string).
+   * A session that is already gone counts as deleted.
    */
   async deleteSession(
     server: ServerConnectionTarget,
     sessionId: string,
-    options: { readonly profile?: string; readonly expectedRevision?: number } = {},
+    options: { readonly profile?: string } = {},
   ): Promise<MutationSnapshotDto> {
-    const buildPath = (revision?: number): string => {
-      const params = new URLSearchParams();
-      if (options.profile) params.set('profile', options.profile);
-      if (revision !== undefined) params.set('expected_revision', String(revision));
-      const qs = params.toString();
-      return `/api/sessions/${encodeURIComponent(sessionId)}${qs ? `?${qs}` : ''}`;
-    };
-
-    let response = await this.withValidBearerRetry(
-      server,
-      buildPath(options.expectedRevision),
-      { method: 'DELETE' },
-    );
-
-    if (response.status === 409) {
-      const conflictBody = (await response.json().catch(() => ({}))) as MutationSnapshotDto;
-      if (conflictBody.revision !== undefined) {
-        response = await this.withValidBearerRetry(
-          server,
-          buildPath(conflictBody.revision),
-          { method: 'DELETE' },
-        );
+    const requestId = crypto.randomUUID();
+    let response: Response | null = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const snapshot = await this.getSessionMutationSnapshot(server, sessionId, options.profile);
+      if (!snapshot.exists) return { session_id: sessionId };
+      const params = new URLSearchParams({
+        request_id: requestId,
+        expected_revision: String(snapshot.revision),
+      });
+      if (snapshot.generation !== undefined) {
+        params.set('expected_generation', String(snapshot.generation));
       }
+      if (options.profile) params.set('profile', options.profile);
+      response = await this.withValidBearerRetry(
+        server,
+        `/api/sessions/${encodeURIComponent(sessionId)}?${params.toString()}`,
+        { method: 'DELETE' },
+      );
+      if (response.status !== 409) break;
     }
 
-    if (!response.ok) {
-      const text = await response.text().catch(() => '');
+    if (response && response.status === 404) return { session_id: sessionId };
+    if (!response || !response.ok) {
+      const status = response?.status ?? 0;
+      const text = response ? await response.text().catch(() => '') : '';
       throw new HttpStatusError(
-        response.status,
-        `Failed to delete session ${sessionId} (HTTP ${response.status})`,
+        status,
+        `Failed to delete session ${sessionId} (HTTP ${status})`,
         text,
       );
     }
@@ -746,37 +848,60 @@ export class HermesRestClient {
     return normalizeCronJobsResponse(raw);
   }
 
+  /**
+   * `POST /api/cron/jobs`. `schedule` is the schedule *string* the server
+   * parses (cron expression, `every 2h`, or a local ISO timestamp).
+   */
   async createCronJob(
     server: ServerConnectionTarget,
     payload: {
-      readonly name: string;
+      readonly name?: string;
       readonly prompt: string;
-      readonly schedule: string | Record<string, unknown>;
+      readonly schedule: string;
+      readonly timezone?: string;
       readonly profile?: string;
     },
-  ): Promise<CronJobDto> {
+  ): Promise<CronJobDto | null> {
     const query = payload.profile ? `?profile=${encodeURIComponent(payload.profile)}` : '';
-    return this.requestJson<CronJobDto>(server, `/api/cron/jobs${query}`, {
+    const body: Record<string, unknown> = {
+      prompt: payload.prompt,
+      schedule: payload.schedule,
+      deliver: 'local',
+    };
+    if (payload.name) body['name'] = payload.name;
+    if (payload.timezone) body['timezone'] = payload.timezone;
+    const raw = await this.requestJson<unknown>(server, `/api/cron/jobs${query}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     });
+    return normalizeCronJobsResponse(isJsonObject(raw) && isJsonObject(raw['job']) ? [raw['job']] : [raw])[0] ?? null;
   }
 
+  /** `PUT /api/cron/jobs/:id` — the server model is `{ updates: {...} }`. */
   async updateCronJob(
     server: ServerConnectionTarget,
     jobId: string,
-    payload: Record<string, unknown>,
+    updates: {
+      readonly name?: string;
+      readonly prompt?: string;
+      readonly schedule?: string;
+      readonly timezone?: string;
+    },
     profile?: string,
-  ): Promise<CronJobDto> {
+  ): Promise<void> {
     const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
-    return this.requestJson<CronJobDto>(
+    const clean: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(updates)) {
+      if (value !== undefined) clean[key] = value;
+    }
+    await this.requestJson<unknown>(
       server,
       `/api/cron/jobs/${encodeURIComponent(jobId)}${query}`,
       {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ updates: clean }),
       },
     );
   }
@@ -802,7 +927,7 @@ export class HermesRestClient {
     const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
     await this.requestJson<unknown>(
       server,
-      `/api/cron/jobs/${encodeURIComponent(jobId)}/run${query}`,
+      `/api/cron/jobs/${encodeURIComponent(jobId)}/trigger${query}`,
       { method: 'POST' },
     );
   }
@@ -846,6 +971,7 @@ export class HermesRestClient {
     );
   }
 
+  /** `POST /tasks` answers `{ task: {...}, warning? }`. */
   async createKanbanTask(
     server: ServerConnectionTarget,
     payload: {
@@ -855,9 +981,9 @@ export class HermesRestClient {
       readonly assignee?: string;
       readonly boardSlug?: string;
     },
-  ): Promise<KanbanTaskDto> {
+  ): Promise<KanbanTaskDto | null> {
     const query = payload.boardSlug ? `?board=${encodeURIComponent(payload.boardSlug)}` : '';
-    return this.requestJson<KanbanTaskDto>(server, `/api/plugins/kanban/tasks${query}`, {
+    const raw = await this.requestJson<unknown>(server, `/api/plugins/kanban/tasks${query}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -867,6 +993,9 @@ export class HermesRestClient {
         assignee: payload.assignee,
       }),
     });
+    if (!isJsonObject(raw)) return null;
+    const task = isJsonObject(raw['task']) ? raw['task'] : raw;
+    return task['id'] === undefined ? null : (task as unknown as KanbanTaskDto);
   }
 
   async updateKanbanTask(
@@ -905,14 +1034,15 @@ export class HermesRestClient {
     );
   }
 
+  /** `POST /tasks/:id/comments` answers `{ ok: true }`, not the comment. */
   async createKanbanComment(
     server: ServerConnectionTarget,
     taskId: string,
     body: string,
     boardSlug?: string,
-  ): Promise<KanbanCommentDto> {
+  ): Promise<void> {
     const query = boardSlug ? `?board=${encodeURIComponent(boardSlug)}` : '';
-    return this.requestJson<KanbanCommentDto>(
+    await this.requestJson<unknown>(
       server,
       `/api/plugins/kanban/tasks/${encodeURIComponent(taskId)}/comments${query}`,
       {
@@ -923,16 +1053,24 @@ export class HermesRestClient {
     );
   }
 
-  async stopKanbanTaskRun(
+  /**
+   * Stops a card's running worker: `POST /runs/:runId/terminate`. The route
+   * requires a JSON body (an empty one is a 422).
+   */
+  async terminateKanbanRun(
     server: ServerConnectionTarget,
-    taskId: string,
+    runId: string | number,
     boardSlug?: string,
   ): Promise<void> {
     const query = boardSlug ? `?board=${encodeURIComponent(boardSlug)}` : '';
     await this.requestJson<unknown>(
       server,
-      `/api/plugins/kanban/tasks/${encodeURIComponent(taskId)}/stop${query}`,
-      { method: 'POST' },
+      `/api/plugins/kanban/runs/${encodeURIComponent(String(runId))}/terminate${query}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: 'Stopped by the user' }),
+      },
     );
   }
 
@@ -981,6 +1119,24 @@ export class HermesRestClient {
     );
   }
 
+  /** Sets the profile's default model (`PUT /api/profiles/:name/model`). */
+  async updateProfileModel(
+    server: ServerConnectionTarget,
+    profile: string,
+    provider: string,
+    model: string,
+  ): Promise<void> {
+    await this.requestJson<unknown>(
+      server,
+      `/api/profiles/${encodeURIComponent(profile)}/model`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider, model }),
+      },
+    );
+  }
+
   async getLearningGraph(
     server: ServerConnectionTarget,
     profile?: string,
@@ -997,7 +1153,8 @@ export class HermesRestClient {
     content: string,
     profile?: string,
   ): Promise<{ ok: boolean; message?: string }> {
-    return this.requestJson<{ ok: boolean; message?: string }>(server, '/api/learning/node', {
+    const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
+    return this.requestJson<{ ok: boolean; message?: string }>(server, `/api/learning/node${query}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, content, profile }),
@@ -1009,7 +1166,8 @@ export class HermesRestClient {
     id: string,
     profile?: string,
   ): Promise<{ ok: boolean; message?: string }> {
-    return this.requestJson<{ ok: boolean; message?: string }>(server, '/api/learning/node', {
+    const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
+    return this.requestJson<{ ok: boolean; message?: string }>(server, `/api/learning/node${query}`, {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, profile }),
@@ -1032,8 +1190,9 @@ export class HermesRestClient {
     enabled: boolean,
     profile?: string,
   ): Promise<void> {
-    await this.requestJson<unknown>(server, '/api/skills/toggle', {
-      method: 'POST',
+    const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
+    await this.requestJson<unknown>(server, `/api/skills/toggle${query}`, {
+      method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name, enabled, profile }),
     });
@@ -1044,7 +1203,7 @@ export class HermesRestClient {
     profile?: string,
   ): Promise<CuratorStatusDto> {
     const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
-    return this.requestJson<CuratorStatusDto>(server, `/api/curator/status${query}`, {
+    return this.requestJson<CuratorStatusDto>(server, `/api/curator${query}`, {
       method: 'GET',
     });
   }
@@ -1055,8 +1214,8 @@ export class HermesRestClient {
     profile?: string,
   ): Promise<void> {
     const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
-    await this.requestJson<unknown>(server, `/api/curator/pause${query}`, {
-      method: 'POST',
+    await this.requestJson<unknown>(server, `/api/curator/paused${query}`, {
+      method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ paused }),
     });
@@ -1074,11 +1233,13 @@ export class HermesRestClient {
     days = 30,
     profile?: string,
   ): Promise<UsageAnalyticsResponse> {
-    const params = new URLSearchParams({ days: String(days) });
+    const params = new URLSearchParams({
+      days: String(Math.min(365, Math.max(1, Math.round(days)))),
+    });
     if (profile) params.set('profile', profile);
     return this.requestJson<UsageAnalyticsResponse>(
       server,
-      `/api/usage?${params.toString()}`,
+      `/api/analytics/usage?${params.toString()}`,
       { method: 'GET' },
     );
   }
@@ -1128,7 +1289,7 @@ export class HermesRestClient {
     const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
     return this.requestJson<McpOAuthFlowSnapshot>(
       server,
-      `/api/mcp/servers/${encodeURIComponent(name)}/oauth/start${query}`,
+      `/api/mcp/servers/${encodeURIComponent(name)}/auth${query}`,
       { method: 'POST' },
     );
   }
@@ -1141,42 +1302,70 @@ export class HermesRestClient {
     const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
     return this.requestJson<McpOAuthFlowSnapshot>(
       server,
-      `/api/mcp/oauth/${encodeURIComponent(flowId)}${query}`,
+      `/api/mcp/oauth/flows/${encodeURIComponent(flowId)}${query}`,
       { method: 'GET' },
     );
   }
 
+  async cancelMcpOAuth(
+    server: ServerConnectionTarget,
+    flowId: string,
+    profile?: string,
+  ): Promise<void> {
+    const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
+    await this.withValidBearerRetry(
+      server,
+      `/api/mcp/oauth/flows/${encodeURIComponent(flowId)}${query}`,
+      { method: 'DELETE' },
+    ).catch(() => undefined);
+  }
+
   // --- Uploads & Files ---
 
-  async uploadChatFile(
+  /**
+   * Stages a composer attachment where the gateway can read it. Images and
+   * audio/video clips go up as a JSON data URL; every other file is a
+   * multipart upload that is later referenced through the `file.attach` RPC.
+   */
+  async uploadChatAttachment(
     server: ServerConnectionTarget,
-    dataUrl: string,
-    filename?: string,
+    file: { readonly blob: Blob; readonly name: string; readonly mime: string; readonly dataUrl: string },
     profile?: string,
   ): Promise<ChatUploadResponse> {
     const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
-    return this.requestJson<ChatUploadResponse>(server, `/api/chat/upload${query}`, {
+    const isImage = file.mime.startsWith('image/');
+    const isClip = file.mime.startsWith('audio/') || file.mime.startsWith('video/');
+    if (isImage || isClip) {
+      const route = isImage ? '/api/chat/image-upload' : '/api/chat/media-upload';
+      return this.requestJson<ChatUploadResponse>(server, `${route}${query}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ data_url: file.dataUrl, filename: file.name }),
+      });
+    }
+    // No explicit Content-Type: the browser adds the multipart boundary.
+    const form = new FormData();
+    form.append('file', file.blob, file.name);
+    return this.requestJson<ChatUploadResponse>(server, `/api/chat/file-upload${query}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data_url: dataUrl, filename }),
+      body: form,
     });
   }
 
+  /** `GET /api/fs/list` — `path` is required; rows carry `isDirectory`. */
   async listFiles(
     server: ServerConnectionTarget,
-    dirPath = '',
+    dirPath: string,
     profile?: string,
   ): Promise<HermesFileItemDto[]> {
-    const params = new URLSearchParams();
-    if (dirPath) params.set('path', dirPath);
+    const params = new URLSearchParams({ path: dirPath || '.' });
     if (profile) params.set('profile', profile);
-    const qs = params.toString();
     const data = await this.requestJson<{
       files?: HermesFileItemDto[];
       entries?: HermesFileItemDto[];
       items?: HermesFileItemDto[];
-    }>(server, `/api/fs/list${qs ? `?${qs}` : ''}`, { method: 'GET' });
-    return data.files ?? data.entries ?? data.items ?? [];
+    }>(server, `/api/fs/list?${params.toString()}`, { method: 'GET' });
+    return data.entries ?? data.files ?? data.items ?? [];
   }
 
   async readFileText(
@@ -1188,10 +1377,10 @@ export class HermesRestClient {
     if (profile) params.set('profile', profile);
     const data = await this.requestJson<{ content?: string; text?: string }>(
       server,
-      `/api/fs/read?${params.toString()}`,
+      `/api/fs/read-text?${params.toString()}`,
       { method: 'GET' },
     );
-    return data.content ?? data.text ?? '';
+    return data.text ?? data.content ?? '';
   }
 
   async downloadFileBlob(

@@ -14,6 +14,7 @@ import {
   isJsonObject,
   readString,
   type ConnectedAppsState,
+  type JsonObject,
   type CuratorStatusDto,
   type LearningGraphResponse,
   type McpOAuthFlowSnapshot,
@@ -52,7 +53,8 @@ export const $connectedApps = atom<ConnectedAppsState>({
   available: false,
   apps: [],
 });
-export const $modelOptions = atom<ModelOptionsState>({
+/** Offline catalogue for Demo Mode; live servers answer `model.options`. */
+const DEMO_MODEL_OPTIONS: ModelOptionsState = {
   providers: [
     {
       slug: 'anthropic',
@@ -76,7 +78,32 @@ export const $modelOptions = atom<ModelOptionsState>({
       authenticated: true,
     },
   ],
-});
+};
+
+export const $modelOptions = atom<ModelOptionsState>(DEMO_MODEL_OPTIONS);
+
+/**
+ * Session-scoped settings (`session.mutate`) live in the chat store; it
+ * registers this bridge so the two stores do not import each other.
+ */
+export interface SessionSettingsBridge {
+  /** The chat a profile-level change should apply to (open chat, else main thread). */
+  resolveConversation(profile: string): string | undefined;
+  supportsSessionAuthority(profile: string): boolean;
+  mutate(
+    profile: string,
+    sessionKey: string,
+    operation: 'model' | 'reasoning',
+    payload: JsonObject,
+  ): Promise<JsonObject>;
+  runtimeSessionId(profile: string, sessionKey: string): string | undefined;
+}
+
+let sessionSettingsBridge: SessionSettingsBridge | null = null;
+
+export function registerSessionSettingsBridge(bridge: SessionSettingsBridge): void {
+  sessionSettingsBridge = bridge;
+}
 
 function resetCompanionsStore(): void {
   $companions.set([]);
@@ -88,6 +115,7 @@ function resetCompanionsStore(): void {
   $usageAnalytics.set(null);
   $mcpServers.set([]);
   $connectedApps.set({ loaded: false, available: false, apps: [] });
+  $modelOptions.set(DEMO_MODEL_OPTIONS);
 }
 
 export async function loadCompanions(): Promise<CompanionRow[]> {
@@ -115,7 +143,10 @@ export async function loadCompanions(): Promise<CompanionRow[]> {
     if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return [];
     if (isJsonObject(raw) && Array.isArray(raw['profiles'])) {
       const profiles = raw['profiles'] as unknown as ProfileDto[];
-      const activeName = readString(raw['active']);
+      // `is_default` is the server's flag; `active` is the older/demo spelling.
+      const activeName =
+        readString(raw['active']) ??
+        profiles.find((p) => p.active === true || p.is_default === true)?.name;
       const now = Date.now();
       const cachedByName = new Map(cached.map((c) => [c.profileName, c]));
       const rows: CompanionRow[] = profiles.map((p) => {
@@ -128,7 +159,7 @@ export async function loadCompanions(): Promise<CompanionRow[]> {
           serverId: server.id,
           profileName: p.name,
           displayName: p.display_name || p.name,
-          active: p.active === true || p.name === activeName,
+          active: p.active === true || p.is_default === true || p.name === activeName,
           model: p.model || prev?.model,
           provider: p.provider || prev?.provider,
           reasoningEffort: p.reasoning_effort ?? prev?.reasoningEffort,
@@ -250,11 +281,15 @@ export async function uploadCompanionAvatar(profile: string, dataUrl: string): P
 
   if (!server.isDemo) {
     const socket = await gatewaySocketPool.ensureSocket(server, profile);
-    await socket.call('profiles.set_asset', {
-      profile,
+    // `ProfilesSetAssetParams` is `{ name, asset, data | clear }`.
+    const raw = await socket.call('profiles.set_asset', {
+      name: profile,
       asset: 'avatar',
-      data_url: dataUrl,
+      data: dataUrl,
     });
+    if (isJsonObject(raw) && raw['ok'] === false) {
+      throw new Error('The server did not accept that photo.');
+    }
   }
 
   const existing = await hermesDb.companions.get([server.id, profile]);
@@ -277,11 +312,14 @@ export async function removeCompanionAvatar(profile: string): Promise<void> {
 
   if (!server.isDemo) {
     const socket = await gatewaySocketPool.ensureSocket(server, profile);
-    await socket.call('profiles.set_asset', {
-      profile,
+    const raw = await socket.call('profiles.set_asset', {
+      name: profile,
       asset: 'avatar',
-      remove: true,
+      clear: true,
     });
+    if (isJsonObject(raw) && raw['ok'] === false) {
+      throw new Error('The server could not remove that photo.');
+    }
   }
 
   const existing = await hermesDb.companions.get([server.id, profile]);
@@ -352,15 +390,27 @@ export async function loadCompanionMind(profile: string): Promise<void> {
     return;
   }
 
-  const [graph, skills, curator] = await Promise.all([
+  // The three surfaces are independent: one missing route must not blank the rest.
+  const [graphResult, skillsResult, curatorResult] = await Promise.allSettled([
     hermesRestClient.getLearningGraph(server, profile),
     hermesRestClient.listSkills(server, profile),
     hermesRestClient.getCuratorStatus(server, profile),
   ]);
   if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
+  if (
+    graphResult.status === 'rejected' &&
+    skillsResult.status === 'rejected' &&
+    curatorResult.status === 'rejected'
+  ) {
+    throw graphResult.reason instanceof Error
+      ? graphResult.reason
+      : new Error('Could not load this companion\'s mind.');
+  }
 
-  $learningGraph.set(graph);
-  $curatorStatus.set(curator);
+  if (graphResult.status === 'fulfilled') $learningGraph.set(graphResult.value);
+  if (curatorResult.status === 'fulfilled') $curatorStatus.set(curatorResult.value);
+  if (skillsResult.status === 'rejected') return;
+  const skills = skillsResult.value;
 
   const now = Date.now();
   const skillRows: CompanionSkillRow[] = skills.map((s) => ({
@@ -578,10 +628,30 @@ export async function connectApp(profile: string, slug: string): Promise<string>
 
   const started = await gatewaySocketPool.startConnectorOperation(server, profile, [slug]);
   const opId = readString(started['op_id']);
+  const firstTarget = (op: JsonObject): JsonObject | undefined => {
+    const targets = Array.isArray(op['targets']) ? op['targets'] : [];
+    return targets.find((t): t is JsonObject => isJsonObject(t));
+  };
+  // The operation hands back a URL where the user authorizes the account.
+  const connectUrl = readString(firstTarget(started)?.['connect_url']);
+  if (connectUrl && /^https?:\/\//i.test(connectUrl) && typeof window !== 'undefined') {
+    window.open(connectUrl, '_blank', 'noopener,noreferrer');
+  }
   if (!opId) return 'pending';
-  const status = await gatewaySocketPool.getConnectorOperationStatus(server, profile, opId);
+
+  // `ConnectionOperationStatus` has no `status`: it settles, and each target has a `state`.
+  const terminal = new Set(['connected', 'failed', 'expired', 'skipped']);
+  let state = readString(firstTarget(started)?.['state']) ?? 'pending';
+  let settled = started['settled'] === true;
+  for (let attempt = 0; attempt < 150 && !settled && !terminal.has(state); attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    if ($activeServer.get()?.id !== server.id) return 'pending';
+    const status = await gatewaySocketPool.getConnectorOperationStatus(server, profile, opId);
+    settled = status['settled'] === true;
+    state = readString(firstTarget(status)?.['state']) ?? state;
+  }
   await loadConnectedApps(profile);
-  return readString(status['status']) ?? 'pending';
+  return terminal.has(state) ? state : settled ? 'connected' : 'pending';
 }
 
 export async function disconnectApp(profile: string, connectionId: string): Promise<void> {
@@ -604,6 +674,57 @@ export async function disconnectApp(profile: string, connectionId: string): Prom
   await loadConnectedApps(profile);
 }
 
+/**
+ * Loads the model catalogue the server can actually route to
+ * (`model.options`). Keeps the previous catalogue if the call fails.
+ */
+export async function loadModelOptions(profile: string): Promise<void> {
+  const server = $activeServer.get();
+  const ctx = tenantGuard.getCurrentContext();
+  if (!server || !ctx) return;
+  if (server.isDemo) {
+    $modelOptions.set(DEMO_MODEL_OPTIONS);
+    return;
+  }
+  try {
+    const socket = await gatewaySocketPool.ensureSocket(server, profile);
+    const sessionKey = sessionSettingsBridge?.resolveConversation(profile);
+    const runtimeId = sessionKey
+      ? sessionSettingsBridge?.runtimeSessionId(profile, sessionKey)
+      : undefined;
+    const raw = await socket.call('model.options', {
+      profile,
+      ...(runtimeId ? { session_id: runtimeId } : {}),
+    });
+    if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
+    if (!isJsonObject(raw) || !Array.isArray(raw['providers'])) return;
+    const readList = (value: unknown): string[] =>
+      Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+    const providers: ModelProviderOption[] = [];
+    for (const item of raw['providers']) {
+      if (!isJsonObject(item)) continue;
+      const slug = readString(item['slug']);
+      if (!slug) continue;
+      providers.push({
+        slug,
+        name: readString(item['name']) ?? slug,
+        models: readList(item['models']),
+        featured_models: readList(item['featured_models']),
+        authenticated: item['authenticated'] === true,
+        is_current: item['is_current'] === true,
+      });
+    }
+    if (providers.length === 0) return;
+    $modelOptions.set({
+      providers,
+      model: readString(raw['model']),
+      provider: readString(raw['provider']),
+    });
+  } catch {
+    // Older gateways may not serve model.options; keep what is shown.
+  }
+}
+
 export async function setCompanionModel(
   profile: string,
   model: string,
@@ -614,8 +735,29 @@ export async function setCompanionModel(
   if (!server || !ctx) return;
 
   if (!server.isDemo) {
-    const socket = await gatewaySocketPool.ensureSocket(server, profile);
-    await socket.call('model.set', { profile, model, provider });
+    const bridge = sessionSettingsBridge;
+    const sessionKey = bridge?.resolveConversation(profile);
+    if (bridge && sessionKey && bridge.supportsSessionAuthority(profile)) {
+      // A live chat switches through the session authority, which may ask
+      // for confirmation (e.g. the switch drops context) before applying.
+      let result = await bridge.mutate(profile, sessionKey, 'model', { model, provider });
+      if (readString(result['status']) === 'confirmation_required') {
+        const token = readString(result['confirm']);
+        const question =
+          readString(result['confirm_message']) ?? `Switch this chat to ${model}?`;
+        const agreed =
+          typeof window === 'undefined' || !token ? false : window.confirm(question);
+        if (!agreed || !token) throw new Error('Model switch cancelled.');
+        result = await bridge.mutate(profile, sessionKey, 'model', {
+          model,
+          provider,
+          confirm: token,
+        });
+      }
+    } else {
+      // No attached chat: set the companion's default model on its profile.
+      await hermesRestClient.updateProfileModel(server, profile, provider, model);
+    }
   }
 
   const existing = await hermesDb.companions.get([server.id, profile]);
@@ -637,8 +779,13 @@ export async function setReasoningEffort(profile: string, effort: string | null)
   if (!server || !ctx) return;
 
   if (!server.isDemo) {
-    const socket = await gatewaySocketPool.ensureSocket(server, profile);
-    await socket.call('reasoning.set', { profile, effort: effort ?? 'none' });
+    const bridge = sessionSettingsBridge;
+    const sessionKey = bridge?.resolveConversation(profile);
+    if (!bridge || !sessionKey || !bridge.supportsSessionAuthority(profile)) {
+      throw new Error('Open a chat with this companion to change its thinking effort.');
+    }
+    // `effort: null` turns extended thinking off.
+    await bridge.mutate(profile, sessionKey, 'reasoning', { effort });
   }
 
   const existing = await hermesDb.companions.get([server.id, profile]);

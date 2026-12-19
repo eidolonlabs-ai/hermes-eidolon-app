@@ -255,7 +255,7 @@ export async function loadOrFetchGatewayMediaDataUrl(
 
 /**
  * Checks the per-server IndexedDB media cache first; on miss, reads a
- * live-server text document via `/api/fs/read` and caches it.
+ * live-server text document via `/api/fs/read-text` and caches it.
  */
 export async function loadOrFetchGatewayFileText(
   server: ServerConnectionTarget,

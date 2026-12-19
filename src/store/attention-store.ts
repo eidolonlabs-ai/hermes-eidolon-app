@@ -12,11 +12,14 @@ import type { ConversationRow, InboxItemRow, KanbanTaskRow } from '../lib/db/sch
 import { tenantGuard } from '../lib/db/tenant-guard';
 import type { PendingDecisionDto } from '../lib/protocol/dtos';
 import { $pendingDecisions } from './decisions-store';
+import { $companions } from './companions-store';
+import { $preferences } from './preferences-store';
 import {
   $conversations,
   $streamingPhaseByConversation,
   conversationMapKey,
   loadConversations,
+  onTurnFinished,
 } from './sessions-store';
 import { $inboxItems, $kanbanTasks, markAllInboxRead } from './work-store';
 
@@ -97,3 +100,64 @@ export async function markAllAttentionRead(): Promise<void> {
     await loadConversations();
   }
 }
+
+// --- Browser notifications (replies and approvals while the tab is hidden) ---
+
+function canNotify(): boolean {
+  return (
+    typeof Notification !== 'undefined' &&
+    typeof document !== 'undefined' &&
+    document.visibilityState === 'hidden' &&
+    Notification.permission === 'granted' &&
+    $preferences.get().notificationsEnabled
+  );
+}
+
+function companionLabel(profileName: string | undefined): string {
+  if (!profileName) return 'Your companion';
+  return $companions.get().find((c) => c.profileName === profileName)?.displayName ?? profileName;
+}
+
+function notify(title: string, body: string, tag: string): void {
+  try {
+    // `tag` collapses repeats for the same chat / request into one alert.
+    const notification = new Notification(title, { body, tag });
+    notification.addEventListener('click', () => window.focus());
+  } catch {
+    // Some browsers only allow notifications from a service worker.
+  }
+}
+
+onTurnFinished((profileName, sessionKey) => {
+  if (!canNotify() || !$preferences.get().notifyReplies) return;
+  const conversation = $conversations
+    .get()
+    .find((c) => c.profileName === profileName && c.sessionKey === sessionKey);
+  notify(
+    `${companionLabel(profileName)} replied`,
+    $preferences.get().showMessagePreviews && conversation?.title
+      ? conversation.title
+      : 'Open Eidolon to read the reply.',
+    `reply:${profileName}:${sessionKey}`,
+  );
+});
+
+const announcedDecisions = new Set<string>();
+$pendingDecisions.listen((decisions) => {
+  const live = new Set(decisions.map((d) => d.request_id));
+  for (const id of announcedDecisions) {
+    if (!live.has(id)) announcedDecisions.delete(id);
+  }
+  for (const decision of decisions) {
+    if (announcedDecisions.has(decision.request_id)) continue;
+    announcedDecisions.add(decision.request_id);
+    if (!canNotify() || !$preferences.get().notifyApprovals) continue;
+    notify(
+      decision.kind === 'clarify'
+        ? `${companionLabel(decision.profile)} has a question`
+        : `${companionLabel(decision.profile)} needs your approval`,
+      decision.title ?? 'Open Eidolon to respond.',
+      `decision:${decision.request_id}`,
+    );
+  }
+});

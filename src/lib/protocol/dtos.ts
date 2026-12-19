@@ -181,6 +181,7 @@ export interface ProfileDto {
   name: string;
   display_name?: string;
   active?: boolean;
+  is_default?: boolean;
   model?: string;
   provider?: string;
   reasoning_effort?: string;
@@ -278,6 +279,8 @@ export interface SessionMessageDto {
   row_kind?: string;
   display_kind?: string;
   context?: string;
+  /** Unix seconds; the REST transcript's timestamp key. */
+  timestamp?: number | string;
   created_at?: number | string;
   hidden?: boolean;
   is_error?: boolean;
@@ -344,7 +347,6 @@ export interface ClarifyQuestionDto {
 
 export type PendingDecisionKind =
   | 'approval'
-  | 'tool.approval'
   | 'clarify'
   | 'sudo'
   | 'secret'
@@ -355,7 +357,16 @@ export interface PendingDecisionDto {
   request_id: string;
   rpc_id?: RpcId;
   prompt_id?: string;
+  /** Conversation key the card is shown under. */
   session_id?: string;
+  /** Runtime session id an answer must name (differs from the stored key). */
+  runtime_session_id?: string;
+  /** `canonical` = event answered by RPC; `request` = server request frame. */
+  transport?: 'canonical' | 'request';
+  /** Connection that delivered a `request` card; its id is dead on any other. */
+  connection_serial?: number;
+  /** Approval kind from the server (`command`, `access`, `network`). */
+  approval_kind?: string;
   profile?: string;
   execution_generation?: number;
   kind: PendingDecisionKind | string;
@@ -394,7 +405,11 @@ export interface PendingConnectionTargetDto {
 }
 
 export interface PendingConnectionDto {
+  /** Conversation key the card is shown under. */
   session_id: string;
+  /** Runtime session id that owns the operation. */
+  runtime_session_id?: string;
+  profile?: string;
   op_id: string;
   seq: number;
   deadline_at: number;

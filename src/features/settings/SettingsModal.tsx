@@ -17,6 +17,7 @@ import {
   Play,
   Plug,
   Plus,
+  RefreshCw,
   RotateCcw,
   Server,
   Shield,
@@ -36,11 +37,13 @@ import {
   DialogHeader,
   DialogTitle,
   StatusIndicator,
+  type StatusKind,
   Switch,
   showToast,
 } from '@/components/ui';
 import { CompanionUsageModal, ConnectorsModal } from '@/features/companions';
 import { hermesDb } from '@/lib/db/database';
+import { tenantGuard } from '@/lib/db/tenant-guard';
 import type { SavedServerRow } from '@/lib/db/schema';
 import type { DemoServerId } from '@/lib/db/tenant-guard';
 import { validateCustomHeaders } from '@/lib/protocol/address-parser';
@@ -50,6 +53,8 @@ import { cn } from '@/lib/utils/cn';
 import { SPEECH_RATE_OPTIONS, type SpeechRate } from '@/lib/voice/speech-controller';
 import {
   $activeServer,
+  $connectionState,
+  reconnectActiveServer,
   $companions,
   $preferences,
   $savedServers,
@@ -97,6 +102,35 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const activeServer = useStore($activeServer);
   const savedServers = useStore($savedServers);
+  const connectionState = useStore($connectionState);
+  const [reconnecting, setReconnecting] = useState(false);
+
+  const activeStatus: { kind: StatusKind; label: string } = activeServer?.isDemo
+    ? { kind: 'active', label: 'Demo' }
+    : connectionState === 'connected'
+      ? { kind: 'connected', label: 'Connected' }
+      : connectionState === 'connecting' || connectionState === 'reconnecting'
+        ? { kind: 'connecting', label: 'Connecting' }
+        : connectionState === 'session_expired'
+          ? { kind: 'failed', label: 'Signed out' }
+          : connectionState === 'offline'
+            ? { kind: 'failed', label: 'Offline' }
+            : { kind: 'neutral', label: 'Active' };
+
+  const handleReconnect = async () => {
+    setReconnecting(true);
+    try {
+      await reconnectActiveServer();
+    } catch (err) {
+      showToast({
+        title: 'Reconnect failed',
+        description: err instanceof Error ? err.message : 'The server could not be reached.',
+        variant: 'danger',
+      });
+    } finally {
+      setReconnecting(false);
+    }
+  };
   const companions = useStore($companions);
   const prefs = useStore($preferences);
 
@@ -104,7 +138,6 @@ export function SettingsModal({
   const [connectorsOpen, setConnectorsOpen] = useState(false);
   const [appLockState, setAppLockState] = useState<AppLockState>(() => appLockService.getState());
   const [pinInput, setPinInput] = useState('');
-  const [privacyVeilEnabled, setPrivacyVeilEnabled] = useState(true);
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [storageStats, setStorageStats] = useState<{
     conversations: number;
@@ -142,13 +175,22 @@ export function SettingsModal({
 
   useEffect(() => {
     if (!open) return;
+    // Counts go through TenantGuard so they describe the active server only.
+    const ctx = tenantGuard.getCurrentContext();
+    if (!ctx) return;
     void Promise.all([
-      hermesDb.conversations.count(),
-      hermesDb.messages.count(),
-      hermesDb.companionBlobs.count(),
-    ]).then(([conversations, messages, blobs]) => {
-      setStorageStats({ conversations, messages, blobs });
-    });
+      tenantGuard.listRows(ctx, 'conversations'),
+      tenantGuard.listRows(ctx, 'messages'),
+      tenantGuard.listRows(ctx, 'companionBlobs'),
+    ])
+      .then(([conversations, messages, blobs]) => {
+        setStorageStats({
+          conversations: conversations.length,
+          messages: messages.length,
+          blobs: blobs.length,
+        });
+      })
+      .catch(() => undefined);
   }, [open, activeServer?.id]);
 
   const handleOpenServerHeaders = async (srv: SavedServerRow) => {
@@ -280,7 +322,13 @@ export function SettingsModal({
   const handleResetCache = async () => {
     setResettingCache(true);
     try {
-      await hermesDb.companionBlobs.clear();
+      // Clears the active server's media only; other servers keep their cache.
+      const ctx = tenantGuard.getCurrentContext();
+      if (ctx) {
+        await tenantGuard.withTenantWrite(ctx, 'companionBlobs', async () => {
+          await hermesDb.companionBlobs.where('serverId').equals(ctx.serverId).delete();
+        });
+      }
       if (typeof caches !== 'undefined') {
         const names = await caches.keys();
         await Promise.all(names.map((n) => caches.delete(n)));
@@ -408,12 +456,21 @@ export function SettingsModal({
                       <div className="flex items-center gap-2">
                         <span className="truncate text-sm font-semibold">{srv.name}</span>
                         {isActive ? (
-                          <StatusIndicator kind="connected" label="Active" showLabel />
+                          <StatusIndicator
+                            kind={activeStatus.kind}
+                            label={activeStatus.label}
+                            showLabel
+                          />
                         ) : null}
                       </div>
                       <div className="truncate font-mono text-xs text-[var(--muse-text-muted)]">
                         {srv.baseUrl}
                       </div>
+                      {!srv.isDemo && srv.lastSeenVersion ? (
+                        <div className="text-xs text-[var(--muse-text-muted)]">
+                          Hermes Agent {srv.lastSeenVersion}
+                        </div>
+                      ) : null}
                     </div>
                     <div className="flex items-center gap-1.5">
                       {!isActive ? (
@@ -423,6 +480,20 @@ export function SettingsModal({
                           onClick={() => void activateServer(srv.id)}
                         >
                           Switch
+                        </Button>
+                      ) : null}
+                      {isActive && !srv.isDemo ? (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={reconnecting}
+                          onClick={() => void handleReconnect()}
+                        >
+                          <RefreshCw
+                            className={cn('h-3.5 w-3.5', reconnecting && 'animate-spin')}
+                            aria-hidden="true"
+                          />
+                          <span>{reconnecting ? 'Reconnecting…' : 'Reconnect'}</span>
                         </Button>
                       ) : null}
                       {!srv.isDemo ? (
@@ -439,7 +510,16 @@ export function SettingsModal({
                         variant="ghost"
                         size="icon"
                         aria-label={`Remove server ${srv.name}`}
-                        onClick={() => void removeServer(srv.id)}
+                        onClick={() => {
+                          // Removal wipes this server's cached chats and credentials.
+                          if (
+                            window.confirm(
+                              `Remove "${srv.name}"? Its cached chats and saved sign-in on this browser will be deleted.`,
+                            )
+                          ) {
+                            void removeServer(srv.id);
+                          }
+                        }}
                         className="text-[var(--status-red-500)] hover:bg-[var(--status-red-500)]/15 hover:text-[var(--status-red-500)]"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -622,14 +702,14 @@ export function SettingsModal({
                   <div>
                     <div className="text-sm font-medium">Privacy Veil</div>
                     <div className="text-xs text-[var(--muse-text-secondary)]">
-                      Blur conversation content when locked or switching tabs
+                      Cover the app while its window is in the background
                     </div>
                   </div>
                 </div>
                 <Switch
                   label="Privacy veil"
-                  checked={privacyVeilEnabled}
-                  onCheckedChange={setPrivacyVeilEnabled}
+                  checked={prefs.privacyVeilEnabled}
+                  onCheckedChange={(checked) => updatePreferences({ privacyVeilEnabled: checked })}
                 />
               </div>
             </div>
@@ -1037,22 +1117,6 @@ export function SettingsModal({
                 <Database className="h-4 w-4" aria-hidden="true" />
                 <span>{resettingCache ? 'Clearing…' : 'Reset Cache'}</span>
               </Button>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 border-t border-[var(--muse-border)] pt-3">
-              <div>
-                <div className="text-sm font-medium">Send Anonymous Crash Reports</div>
-                <div className="text-xs text-[var(--muse-text-secondary)]">
-                  Strictly opt-in (off by default). Never includes chat content or credentials.
-                </div>
-              </div>
-              <Switch
-                label="Send Anonymous Crash Reports"
-                checked={prefs.crashReportingEnabled}
-                onCheckedChange={(checked) =>
-                  updatePreferences({ crashReportingEnabled: checked })
-                }
-              />
             </div>
 
             <div className="flex items-center justify-between border-t border-[var(--muse-border)] pt-3 text-xs text-[var(--muse-text-muted)]">

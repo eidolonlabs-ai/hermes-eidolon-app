@@ -25,7 +25,11 @@ import {
   type PkceCallbackResult,
   type PkceSession,
 } from '@/lib/network/pkce-auth';
-import { fetchStatusAnonymously, hermesRestClient } from '@/lib/network/rest-client';
+import {
+  fetchStatusAnonymously,
+  hermesRestClient,
+  resolveTokenExpiryMs,
+} from '@/lib/network/rest-client';
 import { isCleartextWarningUrl, normalizeServerUrl } from '@/lib/protocol/address-parser';
 import type { ServerStatusResponse } from '@/lib/protocol/dtos';
 import { $relayCapabilities, addLiveServer } from '@/store';
@@ -155,9 +159,7 @@ export function OnboardingScreen({
       const bearer = await exchangePkceToken(tokenEndpoint, callback.code, session.codeVerifier, {
         customHeaders: relayCaps.relay ? undefined : customHeaders,
       });
-      const expiresAt =
-        bearer.expires_at ??
-        (bearer.expires_in ? Date.now() + bearer.expires_in * 1000 : undefined);
+      const expiresAt = resolveTokenExpiryMs(bearer);
 
       await addLiveServer({
         name: nickname.trim() || undefined,
@@ -251,9 +253,18 @@ export function OnboardingScreen({
         username.trim() || 'admin',
         password,
       );
-      const expiresAt =
-        loginResp.expires_at ??
-        (loginResp.expires_in ? Date.now() + loginResp.expires_in * 1000 : undefined);
+      const expiresAt = resolveTokenExpiryMs(loginResp);
+      // Password sign-in answers `{ ok, next }` and keeps the session in a
+      // cookie. Only the local relay can hold that cookie; a browser will not
+      // send it cross-origin, so without the relay every later call is anonymous.
+      const hasToken = Boolean(
+        loginResp.access_token || loginResp.refresh_token || loginResp.session_token,
+      );
+      if (!hasToken && !relayCaps.relay) {
+        throw new Error(
+          'Password sign-in needs the local relay, because this server keeps the session in a cookie. Start the app with its relay, or use browser sign-in or a session token.',
+        );
+      }
 
       await addLiveServer({
         name: nickname.trim() || undefined,

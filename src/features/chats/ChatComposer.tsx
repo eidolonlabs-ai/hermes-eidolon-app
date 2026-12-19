@@ -17,6 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  useEffect,
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
@@ -32,6 +33,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  showToast,
 } from '@/components/ui';
 import { hermesRestClient } from '@/lib/network/rest-client';
 import type { QueuedPrompt } from '@/lib/protocol/dtos';
@@ -54,6 +56,9 @@ import {
   steerQueuedPrompt,
   stopActiveTurn,
   stopSpeaking,
+  triggerHaptic,
+  fetchSlashCompletions,
+  type SlashCompletions,
   type StagedAttachment,
 } from '@/store';
 
@@ -74,6 +79,14 @@ const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   { command: '/status', description: 'Show session and server status', category: 'System' },
   { command: '/help', description: 'List available slash commands', category: 'System' },
 ];
+
+interface SlashSuggestion {
+  readonly key: string;
+  readonly label: string;
+  readonly description: string;
+  /** Composer text after picking this suggestion (a space is appended). */
+  readonly insert: string;
+}
 
 export interface ChatComposerProps {
   profileName: string;
@@ -145,12 +158,55 @@ export function ChatComposer({
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
   };
 
-  const slashMatches = useMemo(() => {
+  const slashQuery = useMemo(() => {
     const trimmed = text.trimStart();
-    if (!trimmed.startsWith('/')) return [];
-    const token = trimmed.split(/\s+/)[0]?.toLowerCase() ?? '/';
-    return SLASH_COMMANDS.filter((c) => c.command.startsWith(token));
+    return trimmed.startsWith('/') && !trimmed.includes('\n') ? trimmed : null;
   }, [text]);
+
+  // The server knows skill and plugin commands the built-in list does not.
+  const [serverSlash, setServerSlash] = useState<{
+    query: string;
+    result: SlashCompletions;
+  } | null>(null);
+  const isLiveServer = Boolean(activeServer && !activeServer.isDemo);
+
+  useEffect(() => {
+    if (!slashQuery || !isLiveServer) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void fetchSlashCompletions(profileName, slashQuery).then((result) => {
+        if (!cancelled && result) setServerSlash({ query: slashQuery, result });
+      });
+    }, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [slashQuery, isLiveServer, profileName]);
+
+  const slashMatches = useMemo((): SlashSuggestion[] => {
+    if (!slashQuery) return [];
+    if (isLiveServer && serverSlash?.query === slashQuery) {
+      const { items, replaceFrom } = serverSlash.result;
+      return items.slice(0, 30).map((item) => {
+        const head = replaceFrom > 0 ? slashQuery.slice(0, replaceFrom) : '';
+        const body = head || item.text.startsWith('/') ? item.text : `/${item.text}`;
+        return {
+          key: `${item.text}:${item.display}`,
+          label: item.display || body,
+          description: item.meta,
+          insert: `${head}${body}`,
+        };
+      });
+    }
+    const token = slashQuery.split(/\s+/)[0]?.toLowerCase() ?? '/';
+    return SLASH_COMMANDS.filter((c) => c.command.startsWith(token)).map((c) => ({
+      key: c.command,
+      label: c.command,
+      description: c.description,
+      insert: c.command,
+    }));
+  }, [slashQuery, serverSlash, isLiveServer]);
 
   const handleTextChange = (next: string) => {
     setText(next);
@@ -166,29 +222,34 @@ export function ChatComposer({
       const staged: StagedAttachment[] = [];
       for (const file of files) {
         const dataUrl = await readFileAsDataUrl(file);
+        const mime = file.type || 'application/octet-stream';
+        const kind: StagedAttachment['kind'] = /^(image|audio|video)\//.test(mime) ? 'media' : 'file';
         if (activeServer && !activeServer.isDemo) {
-          const uploaded = await hermesRestClient.uploadChatFile(
+          const uploaded = await hermesRestClient.uploadChatAttachment(
             activeServer,
-            dataUrl,
-            file.name,
+            { blob: file, name: file.name, mime, dataUrl },
             profileName,
           );
-          if (uploaded.path) {
-            staged.push({
-              path: uploaded.path,
-              name: uploaded.name ?? file.name,
-              mime: uploaded.mime_type ?? file.type,
-            });
+          if (!uploaded.path) {
+            throw new Error(`The server did not accept ${file.name}.`);
           }
-        } else {
           staged.push({
-            path: `/attachments/${file.name}`,
-            name: file.name,
-            mime: file.type || 'application/octet-stream',
+            path: uploaded.path,
+            name: uploaded.name ?? file.name,
+            mime: uploaded.mime_type ?? mime,
+            kind,
           });
+        } else {
+          staged.push({ path: `/attachments/${file.name}`, name: file.name, mime, kind });
         }
       }
       setAttachments((prev) => [...prev, ...staged]);
+    } catch (err) {
+      showToast({
+        title: 'Could not attach file',
+        description: err instanceof Error ? err.message : 'Upload failed.',
+        variant: 'danger',
+      });
     } finally {
       setUploading(false);
     }
@@ -220,14 +281,23 @@ export function ChatComposer({
     }
 
     const toSendAttachments = attachments;
+    triggerHaptic('light');
     setText('');
     setAttachments([]);
     void saveDraft(profileName, sessionKey, '');
 
-    if (isStreaming) {
-      await queuePrompt(profileName, sessionKey, trimmed);
-    } else {
-      await sendMessage(profileName, sessionKey, trimmed, toSendAttachments);
+    try {
+      // Queueing carries text only, so a message with files is sent directly.
+      if (isStreaming && toSendAttachments.length === 0) {
+        await queuePrompt(profileName, sessionKey, trimmed);
+      } else {
+        await sendMessage(profileName, sessionKey, trimmed, toSendAttachments);
+      }
+    } catch {
+      // The store already reported the failure; give the user their words back.
+      setText(trimmed);
+      setAttachments(toSendAttachments);
+      void saveDraft(profileName, sessionKey, trimmed);
     }
   };
 
@@ -244,12 +314,24 @@ export function ChatComposer({
     setText('');
     void saveDraft(profileName, sessionKey, '');
 
-    if (mode === 'steer') {
-      await steerActiveTurn(profileName, sessionKey, trimmed);
-    } else if (mode === 'redirect') {
-      await redirectActiveTurn(profileName, sessionKey, trimmed);
-    } else {
-      await queuePrompt(profileName, sessionKey, trimmed);
+    try {
+      if (mode === 'steer') {
+        await steerActiveTurn(profileName, sessionKey, trimmed);
+      } else if (mode === 'redirect') {
+        await redirectActiveTurn(profileName, sessionKey, trimmed);
+      } else {
+        await queuePrompt(profileName, sessionKey, trimmed);
+      }
+    } catch (err) {
+      setText(trimmed);
+      void saveDraft(profileName, sessionKey, trimmed);
+      if (mode !== 'queue') {
+        showToast({
+          title: 'Could not reach the running reply',
+          description: err instanceof Error ? err.message : 'Request failed.',
+          variant: 'danger',
+        });
+      }
     }
   };
 
@@ -441,17 +523,19 @@ export function ChatComposer({
           >
             {slashMatches.map((item) => (
               <button
-                key={item.command}
+                key={item.key}
                 type="button"
                 role="option"
                 aria-selected={false}
-                onClick={() => insertSlashCommand(item.command)}
+                onClick={() => insertSlashCommand(item.insert)}
                 className="flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-[var(--muse-border)] bg-[var(--muse-card)] px-3 text-xs hover:border-[var(--brand-violet-500)] cursor-pointer"
               >
                 <span className="font-mono font-semibold text-[var(--brand-violet-200)]">
-                  {item.command}
+                  {item.label}
                 </span>
-                <span className="text-[var(--muse-text-secondary)]">{item.description}</span>
+                {item.description ? (
+                  <span className="text-[var(--muse-text-secondary)]">{item.description}</span>
+                ) : null}
               </button>
             ))}
           </div>

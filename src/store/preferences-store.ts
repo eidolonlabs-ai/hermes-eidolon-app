@@ -27,6 +27,8 @@ export interface UserPreferences {
   readonly showMessagePreviews: boolean;
   readonly animateCompanionPresence: boolean;
   readonly hapticsEnabled: boolean;
+  /** Covers the app while its window is not focused. Off by default on the web. */
+  readonly privacyVeilEnabled: boolean;
   readonly readRepliesAloud: boolean;
   readonly useServerVoice: boolean;
   readonly speechRate: SpeechRate;
@@ -35,8 +37,6 @@ export interface UserPreferences {
   readonly notificationsEnabled: boolean;
   readonly notifyReplies: boolean;
   readonly notifyApprovals: boolean;
-  /** Strictly opt-in; always defaults to false. */
-  readonly crashReportingEnabled: boolean;
   readonly favoriteModels: readonly string[];
 }
 
@@ -68,6 +68,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   showMessagePreviews: true,
   animateCompanionPresence: true,
   hapticsEnabled: true,
+  privacyVeilEnabled: false,
   readRepliesAloud: false,
   useServerVoice: false,
   speechRate: 1.0,
@@ -76,7 +77,6 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   notificationsEnabled: false,
   notifyReplies: true,
   notifyApprovals: true,
-  crashReportingEnabled: false,
   favoriteModels: [],
 };
 
@@ -89,11 +89,13 @@ function loadInitialPreferences(): UserPreferences {
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
       return DEFAULT_PREFERENCES;
     }
-    const obj = parsed as Partial<UserPreferences>;
+    const obj = { ...(parsed as Partial<UserPreferences>) };
+    // Dropped setting (web has no crash reporting); don't carry it forward.
+    delete (obj as Record<string, unknown>)['crashReportingEnabled'];
     return {
       ...DEFAULT_PREFERENCES,
       ...obj,
-      crashReportingEnabled: obj.crashReportingEnabled === true,
+      privacyVeilEnabled: obj.privacyVeilEnabled === true,
       voiceByProfile:
         obj.voiceByProfile && typeof obj.voiceByProfile === 'object'
           ? obj.voiceByProfile
@@ -119,6 +121,27 @@ export function updatePreferences(patch: Partial<UserPreferences>): void {
     localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(next));
   }
   syncPreferencesToDom(next);
+}
+
+const HAPTIC_PATTERNS = {
+  light: 10,
+  success: [10, 40, 10],
+  warning: [30, 60, 30],
+} as const;
+
+/**
+ * Vibrates on devices that support it (mostly Android browsers) when the
+ * Haptics preference is on. A no-op elsewhere.
+ */
+export function triggerHaptic(kind: keyof typeof HAPTIC_PATTERNS = 'light'): void {
+  if (!$preferences.get().hapticsEnabled) return;
+  if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+  try {
+    const pattern = HAPTIC_PATTERNS[kind];
+    navigator.vibrate(typeof pattern === 'number' ? pattern : [...pattern]);
+  } catch {
+    // Vibration is best-effort.
+  }
 }
 
 export function setProfileVoiceOverride(profile: string, voiceURI: string | null): void {

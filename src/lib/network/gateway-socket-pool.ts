@@ -9,6 +9,12 @@
  * - 80ms `message.delta` coalescing
  * - Strict `extra="forbid"` server-request responder preserving exact string vs number `id`
  * - High-level RPC helpers for queued prompts, rooms (`groups.*`), and connected apps (`connectors.*`)
+ *
+ * Dialects: a gateway whose `gateway.ready` carries `session_authority: true`
+ * serves the canonical `hermes-gateway-v1` session methods (generation-fenced
+ * turn control, `approval.respond`, queued admissions). Older gateways dispatch
+ * everything to the TUI RPC surface, whose params models reject those extra
+ * keys, so callers gate canonical-only params on `supportsSessionAuthority()`.
  */
 
 import { toWebSocketUrl } from '../protocol/address-parser';
@@ -40,6 +46,49 @@ export type SocketConnectionStatus =
 export interface GatewayReadyInfo {
   readonly replayEpoch?: string;
   readonly heartbeat?: boolean;
+  /** `true` when the gateway serves the canonical session authority. */
+  readonly sessionAuthority?: boolean;
+}
+
+/**
+ * A JSON-RPC error answer. `reason` is the machine-readable refusal
+ * (`error.data.reason`, falling back to `error.message`, which is how older
+ * gateways spell it): `stale_generation`, `permission_denied`, `not_found`,
+ * `revision_conflict`, `invalid_params`, ...
+ */
+export class GatewayRpcError extends Error {
+  readonly code: number;
+  readonly reason: string;
+  readonly data: JsonObject;
+  readonly method: string;
+
+  constructor(method: string, code: number, message: string, data: JsonObject) {
+    super(readString(data['detail']) ?? message);
+    this.name = 'GatewayRpcError';
+    this.method = method;
+    this.code = code;
+    this.data = data;
+    this.reason = readString(data['reason']) ?? message;
+  }
+
+  /** The method is not served by this gateway. */
+  get isUnknownMethod(): boolean {
+    return this.code === -32601 || this.reason === 'unknown_method';
+  }
+
+  /** The session is not attached on this connection: `session.resume`, then retry. */
+  get needsResume(): boolean {
+    return (
+      this.reason === 'permission_denied' ||
+      this.reason === 'not_found' ||
+      this.code === 4007 ||
+      /session not found|resume required/i.test(this.message)
+    );
+  }
+}
+
+export function isGatewayRpcError(err: unknown): err is GatewayRpcError {
+  return err instanceof GatewayRpcError;
 }
 
 export interface GatewayInboundEvent {
@@ -57,6 +106,8 @@ export interface GatewayServerRequest {
   readonly id: RpcId;
   readonly method: string;
   readonly params: JsonObject;
+  /** Connection that delivered the request; an answer is only valid on it. */
+  readonly connectionSerial: number;
 }
 
 export interface WebSocketLike {
@@ -89,15 +140,24 @@ const DEFAULT_LIVENESS_TIMEOUT_MS = 45_000;
 const DEFAULT_DELTA_COALESCE_MS = 80;
 const DEFAULT_RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 15_000, 30_000, 60_000] as const;
 
+/**
+ * Result models of the server->client requests this client answers
+ * (`x-server-requests` in the OpenRPC contract): `ApprovalResult`,
+ * `ClarifyResult` and `ValueResult`. All are `extra="forbid"`.
+ */
 const SERVER_REQUEST_ALLOWED_KEYS: Readonly<Record<string, ReadonlySet<string>>> = {
-  approval: new Set(['decision', 'reason']),
-  'tool.approval': new Set(['decision', 'reason']),
-  clarify: new Set(['answers']),
-  sudo: new Set(['password']),
+  approval: new Set(['choice', 'all', 'reason']),
+  clarify: new Set(['answers', 'outcome']),
+  sudo: new Set(['value']),
   secret: new Set(['value']),
-  'vault.unlock_prompt': new Set(['passphrase']),
-  'vault.code': new Set(['code']),
+  'vault.unlock_prompt': new Set(['value']),
+  'vault.code': new Set(['value']),
 };
+
+/** Server->client request methods this client can present and answer. */
+export function isSupportedServerRequest(method: string): boolean {
+  return Object.hasOwn(SERVER_REQUEST_ALLOWED_KEYS, method);
+}
 
 export class ExtraForbiddenFieldError extends Error {
   readonly method: string;
@@ -174,6 +234,7 @@ function defaultWebSocketFactory(url: string, protocols: string[]): WebSocketLik
 }
 
 interface PendingRpc {
+  readonly method: string;
   readonly resolve: (value: JsonValue) => void;
   readonly reject: (reason: Error) => void;
   readonly timer: ReturnType<typeof setTimeout>;
@@ -202,6 +263,8 @@ export class GatewayProfileSocket {
   private status: SocketConnectionStatus = 'disconnected';
   private connectPromise: Promise<GatewayReadyInfo> | null = null;
   private replayEpoch: string | undefined;
+  private sessionAuthority = false;
+  private connectionSerial = 0;
   private manualDisconnect = false;
   private rpcCounter = 1;
   private lastActivityMs = 0;
@@ -248,6 +311,24 @@ export class GatewayProfileSocket {
     return this.replayEpoch;
   }
 
+  /**
+   * Whether this gateway serves the canonical session authority
+   * (`gateway.ready.session_authority`). Canonical-only request params must be
+   * gated on this: the older TUI RPC models refuse unknown keys.
+   */
+  supportsSessionAuthority(): boolean {
+    return this.sessionAuthority;
+  }
+
+  /**
+   * Increments on every successful (re)connect. Session subscriptions and
+   * server-request ids are scoped to one connection, so callers compare this
+   * to know when they must `session.resume` again.
+   */
+  getConnectionSerial(): number {
+    return this.connectionSerial;
+  }
+
   onEvent(listener: (event: GatewayInboundEvent) => void): () => void {
     this.eventListeners.add(listener);
     return () => {
@@ -291,7 +372,11 @@ export class GatewayProfileSocket {
 
   async connect(): Promise<GatewayReadyInfo> {
     if (this.status === 'connected') {
-      return { replayEpoch: this.replayEpoch, heartbeat: true };
+      return {
+        replayEpoch: this.replayEpoch,
+        heartbeat: true,
+        sessionAuthority: this.sessionAuthority,
+      };
     }
     if (this.connectPromise) {
       return this.connectPromise;
@@ -362,7 +447,9 @@ export class GatewayProfileSocket {
     };
 
     const ready = await readyPromise;
+    this.connectionSerial += 1;
     this.replayEpoch = ready.replayEpoch;
+    this.sessionAuthority = ready.sessionAuthority === true;
     this.reconnectAttempt = 0;
 
     // Advertise capabilities; older gateways may reject unknown method, which is non-fatal.
@@ -370,7 +457,9 @@ export class GatewayProfileSocket {
       server_requests: true,
       client: {
         name: 'hermes-eidolon-web',
-        kind: 'web',
+        // `webapp` is the kind the gateway knows for browser clients; it also
+        // selects the explicit-attachments contract `prompt.submit` relies on.
+        kind: 'webapp',
         version: this.clientVersion,
       },
     }).catch(() => undefined);
@@ -434,7 +523,7 @@ export class GatewayProfileSocket {
         reject(new Error(`RPC request timed out (${method})`));
       }, timeoutMs);
 
-      this.pendingRpcs.set(id, { resolve, reject, timer });
+      this.pendingRpcs.set(id, { method, resolve, reject, timer });
       try {
         ws.send(frame);
       } catch (err) {
@@ -489,10 +578,11 @@ export class GatewayProfileSocket {
       };
     }
 
+    const replayEpoch = expectedReplayEpoch ?? this.replayEpoch;
     const raw = await this.call('session.events.since', {
       session_id: sessionId,
-      since_sequence: lastSequence,
-      replay_epoch: expectedReplayEpoch ?? this.replayEpoch,
+      last_sequence: lastSequence,
+      ...(replayEpoch ? { replay_epoch: replayEpoch } : {}),
     });
 
     if (!isJsonObject(raw)) {
@@ -511,8 +601,8 @@ export class GatewayProfileSocket {
 
     return {
       events: rawEvents,
-      replayEpoch: readString(raw['replay_epoch']) ?? this.replayEpoch,
-      lastSequence: readNumber(raw['last_sequence']),
+      replayEpoch: readString(raw['replay_epoch']) ?? readString(raw['epoch']) ?? this.replayEpoch,
+      lastSequence: readNumber(raw['last_sequence']) ?? readNumber(raw['latest_seq']),
       truncated: raw['truncated'] === true,
       snapshotRequired: raw['snapshot_required'] === true,
     };
@@ -539,8 +629,15 @@ export class GatewayProfileSocket {
       this.pendingRpcs.delete(String(rawId));
 
       if (isJsonObject(parsed['error'])) {
-        const msg = readString(parsed['error']['message']) ?? 'RPC error';
-        pending.reject(new Error(msg));
+        const errObj = parsed['error'];
+        pending.reject(
+          new GatewayRpcError(
+            pending.method,
+            readNumber(errObj['code']) ?? 0,
+            readString(errObj['message']) ?? 'RPC error',
+            isJsonObject(errObj['data']) ? errObj['data'] : {},
+          ),
+        );
       } else {
         pending.resolve((parsed['result'] ?? null) as JsonValue);
       }
@@ -555,6 +652,7 @@ export class GatewayProfileSocket {
         id: rawId,
         method,
         params,
+        connectionSerial: this.connectionSerial,
       };
       for (const listener of this.serverRequestListeners) {
         listener(req);
@@ -593,7 +691,8 @@ export class GatewayProfileSocket {
     if (eventName === 'gateway.ready') {
       this.resolveHandshake({
         replayEpoch,
-        heartbeat: payload['heartbeat'] === true,
+        heartbeat: payload['heartbeat'] !== false,
+        sessionAuthority: payload['session_authority'] === true,
       });
     }
 
@@ -809,6 +908,7 @@ export class GatewaySocketPool {
   private readonly sockets = new Map<string, GatewayProfileSocket>();
   private readonly eventListeners = new Set<(event: GatewayInboundEvent) => void>();
   private readonly serverRequestListeners = new Set<(req: GatewayServerRequest) => void>();
+  private readonly reconnectListeners = new Set<(profile: string | undefined) => void>();
   private browserListenersAttached = false;
 
   private readonly handleOnline = (): void => {
@@ -866,6 +966,17 @@ export class GatewaySocketPool {
   }
 
   /**
+   * Fires when a socket comes back after a drop. Subscriptions do not survive
+   * a reconnect, so listeners re-attach their sessions and resync.
+   */
+  onReconnect(listener: (profile: string | undefined) => void): () => void {
+    this.reconnectListeners.add(listener);
+    return () => {
+      this.reconnectListeners.delete(listener);
+    };
+  }
+
+  /**
    * Ensures a connected socket for `profile` (or the control socket when
    * `profile` is omitted). Switching `server.id` automatically disconnects all
    * sockets from the previous server.
@@ -894,6 +1005,13 @@ export class GatewaySocketPool {
           listener(req);
         }
       });
+      const created = socket;
+      socket.onStatusChange((status) => {
+        if (status !== 'connected' || created.getConnectionSerial() <= 1) return;
+        for (const listener of this.reconnectListeners) {
+          listener(created.profile);
+        }
+      });
       this.sockets.set(key, socket);
     }
 
@@ -918,19 +1036,26 @@ export class GatewaySocketPool {
 
   // --- Queued Prompt & Live Turn RPC Helpers ---
 
+  /**
+   * Replaces a queued prompt's text. `sessionId` is the runtime session id and
+   * `admissionId` the server-issued admission; the edit is a new submission.
+   * Answers the (possibly new) admission id.
+   */
   async replaceQueuedPrompt(
     server: ServerConnectionTarget,
     profile: string,
     sessionId: string,
     admissionId: string,
     text: string,
-  ): Promise<JsonValue> {
+  ): Promise<string> {
     const socket = await this.ensureSocket(server, profile);
-    return socket.call('prompt.replace_queued', {
+    const raw = await socket.call('prompt.replace_queued', {
       session_id: sessionId,
       admission_id: admissionId,
+      submission_id: crypto.randomUUID(),
       text,
     });
+    return (isJsonObject(raw) ? readString(raw['admission_id']) : undefined) ?? admissionId;
   }
 
   async steerQueuedPrompt(
@@ -953,6 +1078,7 @@ export class GatewaySocketPool {
     admissionId: string,
   ): Promise<JsonValue> {
     const socket = await this.ensureSocket(server, profile);
+    // `PromptCancelParams` is exactly these two keys.
     return socket.call('prompt.cancel', {
       session_id: sessionId,
       admission_id: admissionId,
@@ -1007,13 +1133,14 @@ export class GatewaySocketPool {
     server: ServerConnectionTarget,
     ownerProfile: string,
     roomId: string,
-    eventId: string,
+    cancelId: string,
   ): Promise<JsonValue> {
     const socket = await this.ensureSocket(server, ownerProfile);
+    // `GroupsDisbandParams` is `{ profile, room_id, cancel_id? }`.
     return socket.call('groups.disband', {
       profile: ownerProfile,
       room_id: roomId,
-      event_id: eventId,
+      cancel_id: cancelId,
     });
   }
 
@@ -1108,7 +1235,7 @@ export class GatewaySocketPool {
     slugs: readonly string[],
   ): Promise<JsonObject> {
     const socket = await this.ensureSocket(server, profile);
-    const raw = await socket.call('connectors.operation.start', {
+    const raw = await socket.call('connectors.connect', {
       owner: { type: 'account' },
       connectors: [...slugs],
     });

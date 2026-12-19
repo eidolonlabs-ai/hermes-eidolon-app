@@ -360,7 +360,8 @@ export function DirectChatView({
           sessionKey={sessionKey}
           companion={fallbackCompanion}
           messages={messages}
-          streamingText={streamingText}
+          // With streaming off the reply appears whole when it finishes.
+          streamingText={prefs.streamReplies ? streamingText : undefined}
           streamingPhase={streamingPhase}
           pendingDecisions={sessionDecisions}
           pendingConnections={sessionConnections}

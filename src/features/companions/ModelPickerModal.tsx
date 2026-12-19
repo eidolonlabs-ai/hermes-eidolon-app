@@ -7,7 +7,7 @@ import {
   Server,
   Star,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import {
   Button,
@@ -25,6 +25,7 @@ import {
   $companions,
   $modelOptions,
   $preferences,
+  loadModelOptions,
   setCompanionModel,
   setReasoningEffort,
   toggleFavoriteModel,
@@ -66,6 +67,11 @@ export function ModelPickerModal({
   const companions = useStore($companions);
   const modelOptions = useStore($modelOptions);
   const prefs = useStore($preferences);
+
+  // The catalogue is whatever this server can route to right now.
+  useEffect(() => {
+    if (open) void loadModelOptions(profileName);
+  }, [open, profileName]);
 
   const companion = companions.find((c) => c.profileName === profileName);
   const currentModel = companion?.model ?? modelOptions.model ?? '';

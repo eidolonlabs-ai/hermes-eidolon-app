@@ -13,7 +13,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useCallback, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import {
   Button,
@@ -41,12 +41,14 @@ import { SettingsModal } from '@/features/settings';
 import { AmbientVoiceOverlay } from '@/features/voice';
 import { WorkHubView } from '@/features/work';
 import { cn } from '@/lib/utils/cn';
+import { peekLaunchDeepLink, takeLaunchDeepLink } from '@/lib/utils/deep-link';
 import {
   $activeServer,
   $attentionBadgeCount,
   $attentionSummary,
   $companions,
   $connectionState,
+  $draftsByConversation,
   $savedServers,
   activateServer,
   conversationMapKey,
@@ -54,6 +56,7 @@ import {
   openCompanionMainChat,
   openConversation,
   openRoom,
+  saveDraft,
   sendMessage,
   type ConnectionState,
 } from '@/store';
@@ -132,7 +135,9 @@ export function MuseShellLayout() {
   const [inspectorProfileName, setInspectorProfileName] = useState<string | null>(null);
 
   // Top-level modals & sheets
-  const [attentionOpen, setAttentionOpen] = useState(false);
+  const [attentionOpen, setAttentionOpen] = useState(
+    () => peekLaunchDeepLink()?.kind === 'approvals',
+  );
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [createRoomOpen, setCreateRoomOpen] = useState(false);
   const [demoPickerOpen, setDemoPickerOpen] = useState(false);
@@ -188,6 +193,38 @@ export function MuseShellLayout() {
     },
     [companions, detail, voiceProfileName],
   );
+
+  // Act once on the link the app was opened with (manifest shortcuts, shared links).
+  const companionsLoaded = companions.length > 0;
+  const firstCompanionProfile = companions[0]?.profileName;
+  useEffect(() => {
+    const pending = peekLaunchDeepLink();
+    if (!pending) return;
+    if (pending.kind === 'approvals') {
+      takeLaunchDeepLink();
+      return;
+    }
+    if (pending.kind === 'voice') {
+      takeLaunchDeepLink();
+      void openAmbientVoice();
+      return;
+    }
+    // `ask` needs a companion to open; wait until they have loaded.
+    if (!companionsLoaded) return;
+    takeLaunchDeepLink();
+    const profile = firstCompanionProfile ?? 'default';
+    void openCompanionMainChat(profile).then(async (sessionKey) => {
+      if (!sessionKey) return;
+      // The prompt only fills the composer; the user decides whether to send it.
+      // A draft already being written there is left alone.
+      const existingDraft = $draftsByConversation.get()[conversationMapKey(profile, sessionKey)];
+      if (pending.prompt && !existingDraft?.trim()) {
+        await saveDraft(profile, sessionKey, pending.prompt);
+      }
+      setActiveTab('chats');
+      setDetail({ kind: 'chat', profileName: profile, sessionKey });
+    });
+  }, [companionsLoaded, firstCompanionProfile]);
 
   const selectedConversationKey =
     detail.kind === 'chat'

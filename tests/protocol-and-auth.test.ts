@@ -232,7 +232,7 @@ describe('protocol DTOs, PKCE, REST auth, TOFU, and GatewaySocket', () => {
 
     // Verify strict extra="forbid" responder preserves numeric and string IDs
     const numericResp = buildStrictServerRequestResponse(42, 'approval', {
-      decision: 'allow_once',
+      choice: 'once',
     });
     expect(numericResp.id).toBe(42);
     expect(typeof numericResp.id).toBe('number');
@@ -245,7 +245,7 @@ describe('protocol DTOs, PKCE, REST auth, TOFU, and GatewaySocket', () => {
 
     expect(() =>
       buildStrictServerRequestResponse(42, 'approval', {
-        decision: 'allow_once',
+        choice: 'once',
         unexpected_extra: true,
       }),
     ).toThrow(ExtraForbiddenFieldError);

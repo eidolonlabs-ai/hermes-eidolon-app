@@ -152,7 +152,7 @@ export function ConnectorsModal({
       if (flow.authorization_url && typeof window !== 'undefined') {
         window.open(flow.authorization_url, '_blank', 'noopener,noreferrer,width=560,height=720');
       }
-      if (flow.status === 'complete') {
+      if (flow.status === 'complete' || flow.status === 'approved') {
         showToast({ title: `${serverName} connected`, variant: 'success' });
         await runHealthCheck(serverName);
       } else if (flow.error) {

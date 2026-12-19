@@ -13,7 +13,10 @@ import { demoTransport } from '../lib/demo/demo-transport';
 import { gatewaySocketPool } from '../lib/network/gateway-socket-pool';
 import {
   isJsonObject,
+  readNumber,
+  readString,
   type JsonObject,
+  type JsonValue,
   type RoomDriverStatusDto,
   type RoomDto,
   type RoomEventDto,
@@ -41,6 +44,7 @@ function resetRoomsStore(): void {
   stopRoomPolling();
   $rooms.set([]);
   $activeRoomId.set(null);
+  optimisticRoomEventIds.clear();
   $roomEventsById.set({});
   $roomStateById.set({});
 }
@@ -175,6 +179,69 @@ export async function loadRooms(): Promise<RoomDto[]> {
   }
 }
 
+/** Event ids shown before the server has logged them (their `seq` is a placeholder). */
+const optimisticRoomEventIds = new Set<string>();
+
+const ROOM_LOG_PAGE_SIZE = 200;
+/** Pages pulled per sync; a longer backlog continues on the next poll. */
+const ROOM_LOG_MAX_PAGES_PER_SYNC = 25;
+
+/**
+ * Pulls the room log forward from the last event already held, page by page,
+ * instead of refetching it from the start (which only ever returned the first
+ * page of a long room).
+ */
+export async function pullRoomLog(
+  socket: { call(method: string, params: JsonObject): Promise<JsonValue> },
+  ownerProfile: string,
+  roomId: string,
+  stillCurrent: () => boolean,
+): Promise<void> {
+  for (let page = 0; page < ROOM_LOG_MAX_PAGES_PER_SYNC; page += 1) {
+    const all = $roomEventsById.get()[roomId] ?? [];
+    const held = all.filter((e) => !optimisticRoomEventIds.has(e.event_id));
+    const pending = all.filter((e) => optimisticRoomEventIds.has(e.event_id));
+    const sinceSeq = held.reduce((max, e) => (e.seq > max ? e.seq : max), 0);
+    const raw = await socket.call('groups.log', {
+      profile: ownerProfile,
+      room_id: roomId,
+      since_seq: sinceSeq,
+      limit: ROOM_LOG_PAGE_SIZE,
+    });
+    if (!stillCurrent() || !isJsonObject(raw) || !Array.isArray(raw['events'])) return;
+
+    const incoming = (raw['events'] as unknown as RoomEventDto[]).filter(
+      (e) => typeof e?.seq === 'number',
+    );
+    const latestSeq = readNumber(raw['latest_seq']);
+    // The log restarted below what is held (room reset): start over.
+    if (latestSeq !== undefined && latestSeq < sinceSeq) {
+      $roomEventsById.set({ ...$roomEventsById.get(), [roomId]: [] });
+      continue;
+    }
+    const fresh = incoming.filter((e) => e.seq > sinceSeq);
+    if (fresh.length > 0) {
+      const bySeq = new Map<number, RoomEventDto>();
+      for (const e of held) bySeq.set(e.seq, e);
+      for (const e of fresh) {
+        bySeq.set(e.seq, e);
+        optimisticRoomEventIds.delete(e.event_id);
+      }
+      const confirmed = [...bySeq.values()].toSorted((a, b) => a.seq - b.seq);
+      const tailSeq = confirmed[confirmed.length - 1]?.seq ?? 0;
+      // Messages still waiting for the server stay at the end.
+      const stillPending = pending
+        .filter((e) => optimisticRoomEventIds.has(e.event_id))
+        .map((e, idx) => ({ ...e, seq: tailSeq + idx + 1 }));
+      $roomEventsById.set({
+        ...$roomEventsById.get(),
+        [roomId]: [...confirmed, ...stillPending],
+      });
+    }
+    if (raw['has_more'] !== true || fresh.length === 0) return;
+  }
+}
+
 async function syncLiveRoom(roomId: string): Promise<void> {
   const server = $activeServer.get();
   const ctx = tenantGuard.getCurrentContext();
@@ -185,19 +252,15 @@ async function syncLiveRoom(roomId: string): Promise<void> {
     const ownerProfile = room?.profile ?? 'default';
     const socket = await gatewaySocketPool.ensureSocket(server, ownerProfile);
     if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
-    const [logRaw, stateRaw] = await Promise.all([
-      socket.call('groups.log', { profile: ownerProfile, room_id: roomId, since_seq: 0, limit: 200 }),
+    const [, stateRaw] = await Promise.all([
+      pullRoomLog(socket, ownerProfile, roomId, () =>
+        tenantGuard.getCurrentContext()?.generation === ctx.generation,
+      ),
       socket.call('groups.state', { profile: ownerProfile, room_id: roomId }),
     ]);
 
     if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
 
-    if (isJsonObject(logRaw) && Array.isArray(logRaw['events'])) {
-      $roomEventsById.set({
-        ...$roomEventsById.get(),
-        [roomId]: logRaw['events'] as unknown as RoomEventDto[],
-      });
-    }
     if (isJsonObject(stateRaw)) {
       const driverStatus = isJsonObject(stateRaw['driver_status'])
         ? (stateRaw['driver_status'] as unknown as RoomDriverStatusDto)
@@ -390,6 +453,7 @@ export async function sendRoomMessage(roomId: string, text: string): Promise<voi
     payload: { thread_id: 'main', text: trimmed },
     created_at: Date.now(),
   };
+  optimisticRoomEventIds.add(eventId);
   $roomEventsById.set({
     ...$roomEventsById.get(),
     [roomId]: [...existingEvents, optimisticEvent],
@@ -420,6 +484,12 @@ export async function sendRoomMessage(roomId: string, text: string): Promise<voi
       title: 'Could not send group message',
       description: err instanceof Error ? err.message : 'Request failed.',
       variant: 'danger',
+    });
+    // The message never reached the room: take its placeholder back out.
+    optimisticRoomEventIds.delete(eventId);
+    $roomEventsById.set({
+      ...$roomEventsById.get(),
+      [roomId]: ($roomEventsById.get()[roomId] ?? []).filter((e) => e.event_id !== eventId),
     });
     await syncLiveRoom(roomId);
     throw err;
@@ -563,6 +633,12 @@ export async function stopRoom(roomId: string): Promise<void> {
   });
 }
 
+/**
+ * Resolves a room's pending action (`driver_status.pending_actions[]`).
+ * `choice` is the button pressed: `approve`/`once`/`deny` answer an approval,
+ * `retry` and `discard` settle a failed attempt. Each method takes an exact
+ * param set (`extra="forbid"`), so only the fence fields are forwarded.
+ */
 export async function resolveRoomAction(
   roomId: string,
   action: JsonObject,
@@ -573,19 +649,36 @@ export async function resolveRoomAction(
   const room = $rooms.get().find((r) => r.room_id === roomId);
   const ownerProfile = room?.profile ?? 'default';
   const socket = await gatewaySocketPool.ensureSocket(server, ownerProfile);
-  const kind = typeof action['kind'] === 'string' ? action['kind'] : '';
-  const method =
-    kind === 'retry'
-      ? 'groups.retry'
-      : kind === 'discard'
-        ? 'groups.discard'
-        : 'groups.approve';
-  await socket.call(method, {
+
+  const approval = isJsonObject(action['approval']) ? action['approval'] : undefined;
+  const memberId = readString(action['member_id']);
+  const taskId = readString(action['task_id']);
+  const generation = readNumber(action['execution_generation']);
+  if (!taskId) throw new Error('This request is no longer pending.');
+
+  const fence: JsonObject = {
     profile: ownerProfile,
     room_id: roomId,
-    ...action,
-    choice,
-  });
+    task_id: taskId,
+    ...(memberId ? { member_id: memberId } : {}),
+    ...(generation !== undefined ? { execution_generation: generation } : {}),
+  };
+
+  const pressed = choice.trim().toLowerCase();
+  if (pressed === 'retry') {
+    await socket.call('groups.retry', fence);
+  } else if (pressed === 'discard') {
+    await socket.call('groups.discard', fence);
+  } else {
+    const requestId = readString(action['request_id']) ?? readString(approval?.['request_id']);
+    if (!requestId) throw new Error('This approval is no longer pending.');
+    await socket.call('groups.approve', {
+      ...fence,
+      request_id: requestId,
+      // `groups.approve.choice` is `once | deny`.
+      choice: pressed === 'deny' || pressed === 'reject' ? 'deny' : 'once',
+    });
+  }
   await syncLiveRoom(roomId);
   scheduleRoomPoll(roomId);
 }

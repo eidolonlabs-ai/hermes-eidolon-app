@@ -35,6 +35,7 @@ import {
   respondToConnection,
   respondToDecision,
   respondToSecret,
+  triggerHaptic,
 } from '@/store';
 
 export interface DecisionCardProps {
@@ -49,6 +50,8 @@ function isAccessOrNetworkDecision(decision: PendingDecisionDto): boolean {
   const kind = decision.kind.toLowerCase();
   const tool = (decision.tool_name ?? decision.tool ?? '').toLowerCase();
   return (
+    decision.approval_kind === 'access' ||
+    decision.approval_kind === 'network' ||
     Boolean(decision.access) ||
     Boolean(decision.host) ||
     kind.includes('access') ||
@@ -319,9 +322,7 @@ export function ConnectionRequestCard({ connection }: ConnectionRequestCardProps
   const handleRespond = async (accepted: boolean) => {
     setBusy(true);
     try {
-      await respondToConnection(connection.op_id, {
-        status: accepted ? 'completed' : 'cancelled',
-      });
+      await respondToConnection(connection, accepted ? 'continue' : 'skip');
     } finally {
       setBusy(false);
     }
@@ -373,7 +374,7 @@ export function ConnectionRequestCard({ connection }: ConnectionRequestCardProps
 
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => void handleRespond(false)}>
-          Cancel
+          Skip
         </Button>
         <Button variant="primary" size="sm" disabled={busy} onClick={() => void handleRespond(true)}>
           I&apos;ve Connected
@@ -418,11 +419,12 @@ export function DecisionCard({ decision }: DecisionCardProps) {
   };
 
   const handleDecision = async (
-    choice: 'allow_once' | 'allow_always' | 'deny',
+    choice: 'once' | 'session' | 'always' | 'deny',
     reason?: string,
   ) => {
     setBusy(true);
     try {
+      triggerHaptic(choice === 'deny' ? 'warning' : 'success');
       await respondToDecision(decision, choice, reason);
     } finally {
       setBusy(false);
@@ -520,7 +522,7 @@ export function DecisionCard({ decision }: DecisionCardProps) {
           variant="primary"
           size="sm"
           disabled={busy}
-          onClick={() => void handleDecision('allow_once')}
+          onClick={() => void handleDecision('once')}
         >
           Allow Once
         </Button>
@@ -528,7 +530,7 @@ export function DecisionCard({ decision }: DecisionCardProps) {
           variant="secondary"
           size="sm"
           disabled={busy}
-          onClick={() => void handleDecision('allow_once', 'session')}
+          onClick={() => void handleDecision('session')}
         >
           Allow This Chat
         </Button>
@@ -536,7 +538,7 @@ export function DecisionCard({ decision }: DecisionCardProps) {
           variant="outline"
           size="sm"
           disabled={busy}
-          onClick={() => void handleDecision('allow_always')}
+          onClick={() => void handleDecision('always')}
         >
           Always Allow
         </Button>

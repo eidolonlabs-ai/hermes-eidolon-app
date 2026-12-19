@@ -27,9 +27,15 @@ import {
   DropdownMenuTrigger,
   GroupAvatarCollage,
   type GroupAvatarMember,
+  showToast,
 } from '@/components/ui';
 import { EditorialMarkdown } from '@/features/chats/EditorialMarkdown';
-import { readString, type JsonObject, type RoomEventDto } from '@/lib/protocol/dtos';
+import {
+  isJsonObject,
+  readString,
+  type JsonObject,
+  type RoomEventDto,
+} from '@/lib/protocol/dtos';
 import {
   $activeServer,
   $companions,
@@ -161,7 +167,15 @@ export function RoomConversationView({
   };
 
   const handleRoomAction = async (action: JsonObject, choice: string) => {
-    await resolveRoomAction(roomId, action, choice);
+    try {
+      await resolveRoomAction(roomId, action, choice);
+    } catch (err) {
+      showToast({
+        title: 'Could not answer that request',
+        description: err instanceof Error ? err.message : 'Request failed.',
+        variant: 'danger',
+      });
+    }
   };
 
   if (!room) {
@@ -329,11 +343,18 @@ export function RoomConversationView({
           {/* Room Pending Action Cards (approval / retry / discard) */}
           {pendingActions.map((action, idx) => {
             const actionKind = readString(action['kind']) ?? 'approval';
+            const approval = isJsonObject(action['approval']) ? action['approval'] : undefined;
             const actionTitle =
               readString(action['title']) ??
               readString(action['summary']) ??
-              `Room ${actionKind} action required`;
-            const actionDetail = readString(action['detail']) ?? readString(action['command']);
+              readString(approval?.['description']) ??
+              (actionKind === 'approval'
+                ? 'A companion needs your approval'
+                : 'A companion could not finish its turn');
+            const actionDetail =
+              readString(approval?.['command']) ??
+              readString(action['detail']) ??
+              readString(action['command']);
 
             return (
               <div
@@ -357,27 +378,42 @@ export function RoomConversationView({
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => void handleRoomAction(action, 'approve')}
-                  >
-                    Approve
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => void handleRoomAction(action, 'retry')}
-                  >
-                    Retry
-                  </Button>
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={() => void handleRoomAction(action, 'discard')}
-                  >
-                    Discard
-                  </Button>
+                  {/* An approval is answered once/deny; a failed attempt is retried or discarded. */}
+                  {actionKind === 'approval' || isJsonObject(action['approval']) ? (
+                    <>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => void handleRoomAction(action, 'approve')}
+                      >
+                        Approve
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => void handleRoomAction(action, 'deny')}
+                      >
+                        Deny
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        onClick={() => void handleRoomAction(action, 'retry')}
+                      >
+                        Retry
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={() => void handleRoomAction(action, 'discard')}
+                      >
+                        Discard
+                      </Button>
+                    </>
+                  )}
                 </div>
               </div>
             );

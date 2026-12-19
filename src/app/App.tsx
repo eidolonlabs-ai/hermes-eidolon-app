@@ -16,6 +16,7 @@ import {
 
 import { AppLockOverlay } from './AppLockOverlay';
 import { MuseShellLayout } from './MuseShellLayout';
+import { PrivacyVeil } from './PrivacyVeil';
 import { TofuIdentityConflictModal } from './TofuIdentityConflictModal';
 
 function AppShellRoot() {
@@ -69,6 +70,7 @@ function AppShellRoot() {
       ) : (
         <OnboardingScreen mode="initial" />
       )}
+      <PrivacyVeil />
       <AppLockOverlay />
       <TofuIdentityConflictModal />
       <Toaster />

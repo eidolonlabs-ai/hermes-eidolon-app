@@ -8,15 +8,20 @@ import { hermesDb } from '../lib/db/database';
 import type { CronJobRow, InboxItemRow, KanbanTaskRow } from '../lib/db/schema';
 import { tenantGuard, type DemoServerId } from '../lib/db/tenant-guard';
 import { demoTransport } from '../lib/demo/demo-transport';
+import { gatewaySocketPool } from '../lib/network/gateway-socket-pool';
 import { hermesRestClient } from '../lib/network/rest-client';
 import {
   KanbanWorkflow,
+  isJsonObject,
   normalizeKanbanBoardColumns,
   parseTimestampMs,
+  readNumber,
+  readString,
   resolveCronScheduleLabel,
   type KanbanBoardSummaryDto,
   type KanbanCommentDto,
 } from '../lib/protocol/dtos';
+import { $companions } from './companions-store';
 import { $activeServer, registerTenantLifecycle } from './servers-store';
 
 export const $kanbanBoards = atom<KanbanBoardSummaryDto[]>([]);
@@ -140,6 +145,8 @@ export async function loadWorkData(): Promise<void> {
   } catch {
     // Keep cached cron jobs
   }
+
+  await loadLiveInbox().catch(() => undefined);
 }
 
 export async function selectBoard(slug: string): Promise<void> {
@@ -206,12 +213,19 @@ export async function createKanbanTask(payload: {
     boardSlug,
   });
 
-  if (payload.status && payload.status !== 'ready' && payload.status !== 'triage') {
-    await hermesRestClient.updateKanbanTask(server, dto.id, { status: payload.status }, boardSlug);
+  // Create has no status: any column other than ready/triage is a follow-up move.
+  if (dto && payload.status && payload.status !== 'ready' && payload.status !== 'triage') {
+    await hermesRestClient.updateKanbanTask(
+      server,
+      String(dto.id),
+      { status: payload.status },
+      boardSlug,
+    );
   }
 
   await selectBoard(boardSlug);
-  return $kanbanTasks.get().find((t) => t.taskId === dto.id) ?? null;
+  if (!dto) return null;
+  return $kanbanTasks.get().find((t) => String(t.taskId) === String(dto.id)) ?? null;
 }
 
 export async function moveKanbanTask(
@@ -291,9 +305,10 @@ export async function addKanbanComment(
     return comment;
   }
 
-  const comment = await hermesRestClient.createKanbanComment(server, taskId, body, boardSlug);
+  // The route answers `{ ok: true }`; the refreshed board carries the comment.
+  await hermesRestClient.createKanbanComment(server, taskId, body, boardSlug);
   await selectBoard(boardSlug);
-  return comment;
+  return null;
 }
 
 export async function stopKanbanRun(
@@ -307,13 +322,102 @@ export async function stopKanbanRun(
   if (server.isDemo) {
     await demoTransport.stopKanbanTaskRun(ctx, boardSlug, taskId);
   } else {
-    await hermesRestClient.stopKanbanTaskRun(server, taskId, boardSlug);
+    const task = $kanbanTasks
+      .get()
+      .find((t) => String(t.taskId) === String(taskId) && t.boardSlug === boardSlug);
+    if (task?.currentRunId === undefined || task.currentRunId === null) {
+      throw new Error('This card has no running worker to stop.');
+    }
+    await hermesRestClient.terminateKanbanRun(server, task.currentRunId, boardSlug);
+    await selectBoard(boardSlug);
+    return;
   }
   const all = await tenantGuard.listRows<'kanbanTasks', KanbanTaskRow>(ctx, 'kanbanTasks');
   $kanbanTasks.set(all);
 }
 
 // --- Cron Routines & Inbox ---
+
+function localTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function readScheduleExpr(scheduleJson: string | undefined): string | undefined {
+  if (!scheduleJson) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(scheduleJson);
+    if (typeof parsed === 'string') return parsed.trim() || undefined;
+    if (isJsonObject(parsed)) return readString(parsed['expr']);
+  } catch {
+    // Not JSON: treat the raw text as the expression
+    return scheduleJson.trim() || undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Routine deliveries (`inbox.list`), one call per companion on that profile's
+ * socket. Optional on older gateways, so every failure keeps the cached rows.
+ */
+async function loadLiveInbox(): Promise<void> {
+  const server = $activeServer.get();
+  const ctx = tenantGuard.getCurrentContext();
+  if (!server || server.isDemo || !ctx) return;
+
+  const profiles = $companions.get().map((c) => c.profileName);
+  if (profiles.length === 0) return;
+  const pages = await Promise.all(
+    profiles.map(async (profileName): Promise<InboxItemRow[] | null> => {
+      try {
+        const socket = await gatewaySocketPool.ensureSocket(server, profileName);
+        const raw = await socket.call('inbox.list', { limit: 200 });
+        const items = isJsonObject(raw) && Array.isArray(raw['items']) ? raw['items'] : [];
+        const rows: InboxItemRow[] = [];
+        for (const item of items) {
+          if (!isJsonObject(item)) continue;
+          const sessionId = readString(item['session_id']);
+          if (!sessionId) continue;
+          rows.push({
+            serverId: server.id,
+            profileName,
+            itemId: sessionId,
+            sessionId,
+            jobId: readString(item['job_id']) ?? '',
+            jobName: readString(item['job_name']) ?? 'Routine',
+            preview: readString(item['preview']) ?? '',
+            unread: item['unread'] === true,
+            running: item['running'] === true,
+            deliveredAt: parseTimestampMs(readNumber(item['delivered_at'])) ?? Date.now(),
+          });
+        }
+        return rows;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
+  // A profile whose call failed keeps its cached rows.
+  const failed = new Set(profiles.filter((_, idx) => pages[idx] === null));
+  const kept = $inboxItems.get().filter((row) => failed.has(row.profileName));
+  const fresh = pages.flatMap((page) => page ?? []);
+  if (failed.size === profiles.length) return;
+
+  await tenantGuard.withTenantWrite(ctx, 'inboxItems', async () => {
+    const stale = $inboxItems
+      .get()
+      .filter((row) => !failed.has(row.profileName))
+      .map((row) => [row.serverId, row.profileName, row.itemId] as [string, string, string]);
+    await hermesDb.inboxItems.bulkDelete(stale);
+  });
+  await tenantGuard.bulkPutRows(ctx, 'inboxItems', fresh);
+  if (tenantGuard.getCurrentContext()?.generation !== ctx.generation) return;
+  $inboxItems.set([...kept, ...fresh].toSorted((a, b) => b.deliveredAt - a.deliveredAt));
+}
 
 export async function createCronJob(payload: {
   readonly profileName: string;
@@ -332,7 +436,9 @@ export async function createCronJob(payload: {
     await hermesRestClient.createCronJob(server, {
       name: payload.name,
       prompt: payload.prompt,
-      schedule: { kind: 'cron', expr: payload.scheduleExpr, display: payload.scheduleDisplay },
+      // The server parses a schedule *string*; the label is derived there.
+      schedule: payload.scheduleExpr,
+      timezone: localTimeZone(),
       profile: payload.profileName,
     });
   }
@@ -349,7 +455,18 @@ export async function updateCronJob(
   if (!server || !ctx) return;
 
   if (!server.isDemo) {
-    await hermesRestClient.updateCronJob(server, jobId, patch, profileName);
+    // Local row fields are not wire fields: send the server's own keys.
+    const expr = readScheduleExpr(patch.scheduleJson);
+    await hermesRestClient.updateCronJob(
+      server,
+      jobId,
+      {
+        name: patch.name,
+        prompt: patch.prompt,
+        ...(expr ? { schedule: expr, timezone: localTimeZone() } : {}),
+      },
+      profileName,
+    );
   }
 
   const existing = await hermesDb.cronJobs.get([server.id, profileName, jobId]);
@@ -438,6 +555,14 @@ export async function markInboxRead(itemId: string, profileName?: string): Promi
     .find((i) => i.itemId === itemId && (!profileName || i.profileName === profileName));
   if (!target) return;
 
+  if (!server.isDemo && target.unread) {
+    // `InboxReadParams` is `{ session_id, read }` (+ profile).
+    void gatewaySocketPool
+      .ensureSocket(server, target.profileName)
+      .then((socket) => socket.call('inbox.read', { session_id: target.sessionId, read: true }))
+      .catch(() => undefined);
+  }
+
   await tenantGuard.putRow(ctx, 'inboxItems', { ...target, unread: false });
   const inbox = await tenantGuard.listRows<'inboxItems', InboxItemRow>(ctx, 'inboxItems');
   $inboxItems.set(inbox.toSorted((a, b) => b.deliveredAt - a.deliveredAt));
@@ -449,6 +574,16 @@ export async function markAllInboxRead(): Promise<void> {
 
   const unread = $inboxItems.get().filter((i) => i.unread);
   if (unread.length === 0) return;
+
+  const server = $activeServer.get();
+  if (server && !server.isDemo) {
+    for (const item of unread) {
+      void gatewaySocketPool
+        .ensureSocket(server, item.profileName)
+        .then((socket) => socket.call('inbox.read', { session_id: item.sessionId, read: true }))
+        .catch(() => undefined);
+    }
+  }
 
   await tenantGuard.bulkPutRows(
     ctx,
