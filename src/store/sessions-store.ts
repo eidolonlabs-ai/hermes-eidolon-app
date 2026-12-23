@@ -33,6 +33,7 @@ import {
 } from '../lib/protocol/dtos';
 import {
   applyConnectionFrame,
+  loadPendingDecisions,
   ingestCanonicalPrompt,
   ingestServerRequest,
   retireDecisions,
@@ -989,6 +990,7 @@ export async function sendMessage(
       });
       await loadMessagesForConversation(profileName, sessionKey);
       await refreshConversationsFromDb();
+      await loadPendingDecisions();
       void drainNextDemoQueuedPrompt(profileName, sessionKey);
     } catch (err) {
       const nextPhase = { ...$streamingPhaseByConversation.get() };

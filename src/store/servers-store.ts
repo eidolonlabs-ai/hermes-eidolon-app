@@ -11,6 +11,7 @@ import {
   type DemoServerId,
   type ScopedTenantContext,
 } from '../lib/db/tenant-guard';
+import { demoDialogEngine } from '../lib/demo/demo-dialog-engine';
 import { resetDemoServer, seedDemoWorld } from '../lib/demo/demo-seeder';
 import { gatewaySocketPool } from '../lib/network/gateway-socket-pool';
 import {
@@ -234,6 +235,7 @@ export async function resetActiveDemoWorld(): Promise<void> {
   gatewaySocketPool.disconnectAll();
   appQueryClient.clear();
   tenantGuard.revokeObjectUrlsForServer(active.id);
+  demoDialogEngine.resetServer(active.id);
   resetAllFeatureStores();
   const { server, context } = await resetDemoServer(active.id as DemoServerId);
   $workspaceGeneration.set(context.generation);

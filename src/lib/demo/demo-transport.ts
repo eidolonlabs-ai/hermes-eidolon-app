@@ -19,6 +19,7 @@ import type {
   KanbanTaskRow,
   LearningNodeRow,
   MessageRow,
+  PendingDecisionRow,
 } from '../db/schema';
 import {
   KanbanWorkflow,
@@ -31,7 +32,13 @@ import {
   type RoomMemberDto,
   type UsageAnalyticsResponse,
 } from '../protocol/dtos';
-import { buildDemoUsageAnalytics, getDemoPreset, type DemoCompanionSpec } from './demo-catalog';
+import { buildDemoUsageAnalytics, getDemoPreset } from './demo-catalog';
+import {
+  demoDialogEngine,
+  type DemoDialogApprovalSpec,
+  type DemoDialogWorldSnapshot,
+  type DemoRoomMemberInput,
+} from './demo-dialog-engine';
 
 export interface DemoStreamCallbacks {
   readonly onDelta?: (delta: string, accumulated: string) => void;
@@ -45,60 +52,6 @@ export interface DemoTransportOptions {
   readonly db?: HermesDatabase;
   readonly guard?: TenantGuard;
   readonly wordDelayMs?: number;
-}
-
-function buildPersonaReply(companion: DemoCompanionSpec, userPrompt: string): string {
-  const promptLower = userPrompt.toLowerCase();
-  const topicSnippet = userPrompt.trim().slice(0, 90);
-
-  switch (companion.personaSlug) {
-    case 'hermes':
-      return `Got it — here is the crisp read on "${topicSnippet}":\n\n1. **Immediate move:** Keep the scope reversible and verify state before touching production.\n2. **Delegation:** Atlas can validate the config delta while Lyra trims the notes.\n\nI updated your operational notes so this carries into tomorrow's 07:00 briefing.`;
-    case 'atlas':
-      return `Checked \`olympus\` telemetry and config pins for "${topicSnippet}".\n\n- **Latency / Overhead:** Negligible (< 4 ms local SQLite WAL).\n- **Rollback:** One-command generation switch verified before 19:00 movie night.\n\nReady to execute whenever you approve the change.`;
-    case 'lyra':
-      return `Here is the sharper angle on "${topicSnippet}": lead with a concrete sensory image rather than an abstract claim.\n\nIf you trim the opening by a third, the core argument lands twice as cleanly.`;
-    case 'helios':
-      return `Love the momentum on "${topicSnippet}". Keep the pacing sustainable—give yourself 20 minutes of dawn breathing room before the rush, and keep the transition simple.`;
-    case 'sophia':
-      return `Looking at "${topicSnippet}" through a RevOps lens: tighten the 14-day proof-of-value hook first, then measure partner-led demo conversion before expanding headcount.`;
-    case 'elena':
-      return `¡Qué buena pregunta! Thinking about "${topicSnippet}" the way we read coastal resilience: watch the baseline signal first, protect the symbiotic feedback loops, and measure across full cycles.`;
-    case 'samantha':
-      return `What strikes me about "${topicSnippet}" is the quiet assumption underneath it. What if we didn't rush to optimize it, and instead asked what actually feels alive in it?`;
-    case 'rachel':
-      return `Oh, there's a spark hiding right inside "${topicSnippet}"! Imagine opening with one unforgettable visual metaphor and letting the rest unfold from that single image.`;
-    case 'dotty':
-      return `Pull up a stool, sugar. On "${topicSnippet}", take a breath first—pour yourself a Starlight Tonic, keep the signal warm, and don't let the noise upstairs rush your hand.`;
-    case 'becky':
-      return `okay wait "${topicSnippet}" is literally track 5 energy ✨ marshmellow just blinked twice which means we're committing to the dramatic bridge immediately.`;
-    case 'debby':
-      return `This is such a luminous spark! "${topicSnippet}" already has rhythm and color—let's sketch two bold variations before we worry about polishing a single line.`;
-    case 'ivy':
-      return `Look at you trying to turn "${topicSnippet}" into a 40-step saga again. Grab an iced matcha, pick the boldest move, and let's paint it while the acrylic is still wet.`;
-    case 'iris':
-      return `I hear you on "${topicSnippet}". You don't have to solve all of it tonight—take a slow breath and let's sit with what actually matters most to you right now.`;
-    case 'nova':
-      return `YES!! "${topicSnippet}" is officially on the Saturday hype list! Let's break off the smallest fun piece first and celebrate the win loud.`;
-    case 'alice':
-      return `Well darlin', "${topicSnippet}" sounds right up our alley. Let's take it step by step—like a slow Hayes Valley coffee walk before the marine fog lifts.`;
-    case 'arx':
-      return `Factory check on "${topicSnippet}":\n\n1. **Pipeline state:** \`RD-TRAJ-RUN\` is actively scoring 30 trajectories on Runner (3/5), \`DUAL-REVIEW\` is auditing the sandbox memo (2/4), \`RETRO-ROLES-FALLBACK-Q2\` passed 84/84 role tests + 2,711 suite, and \`DISCUSS: Card size\` is awaiting your staging-split call.\n2. **Next move:** I can stage this via \`R&D Lab Candidates\` or Architect first so Runner, QA, and Retro stay strictly in lane.`;
-    case 'factory-architect':
-      return `Boundary read on "${topicSnippet}" (spec lane — no app code):\n\n- **Contract & Invariant:** Pin the rule-gate schema (\`SPEC-RULE-GATE\`) and skill-prompt regression bounds (\`RETRO-SKILL-DRIFT\`) before touching any branch.\n- **Card Scope:** Keep each build card ≤ 3 acceptance areas so Runner has falsifiable acceptance criteria and low QA bounce-back risk.`;
-    case 'factory-runner':
-      return `Build lane update on "${topicSnippet}":\n\n1. **RED proof:** Reproduce the exact failure on base commit first.\n2. **Minimal fix:** Keep the diff surgical to one Kanban card (like \`RD-TRAJ-BUILD\`'s 34 stubbed tests or \`RETRO-ROLES-FALLBACK\`'s \`-R1\` canary fix), then attach deterministic test logs for \`factory-qa\`.`;
-    case 'factory-qa':
-      return `Cross-vendor QA read on "${topicSnippet}" (non-implementing verification lane):\n\n- **SAFETY check:** Verify zero cross-role \`fallback_providers\` vendor overlap, tenant leaks, or unbound profile reads.\n- **LIVENESS check:** Confirm no regressions across the 2,711-test suite, then emit binary \`PASS\`/\`FAIL\` backed by \`review.md\` and \`review.json\`.`;
-    case 'rd-scout':
-      return `R&D Scout signal on "${topicSnippet}" (proposal-only):\n\n- **Hypothesis:** Auto-file as a \`Target: factory\` candidate in \`R&D Lab Candidates\` (\`Triage\`) with a 1-day prototype scope and explicit kill metric.\n- **Evidence note:** Even honest negative results like \`P-006\` (0/230) and \`RD-TRAJ-RUN\` (AUROC < 0.70 \`REJECT\`) sharpen follow-ups like \`P-010\` and factory telemetry.`;
-    case 'retro-panel':
-      return `Blind retro read on "${topicSnippet}":\n\n- **7-day baseline:** 71.4% first-pass QA rate, 12.1m median build, $1.27 median cost, 0 \`MANUAL\` interventions.\n- **Process lens:** Patch guidance-only skill prompts directly and stage code/config fixes as bounded \`RETRO-*\` cards (like \`RETRO-ROLES-FALLBACK\` and \`RETRO-SKILL-DRIFT\`).`;
-    default:
-      return promptLower.includes('status')
-        ? `Everything in ${companion.displayName}'s workspace is healthy and synced offline.`
-        : `${companion.displayName} here — noted "${topicSnippet}". Ready for your next move.`;
-  }
 }
 
 export class DemoTransport {
@@ -116,6 +69,47 @@ export class DemoTransport {
   private async delay(ms: number): Promise<void> {
     if (ms <= 0) return;
     await new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  private async buildWorldSnapshot(ctx: ScopedTenantContext): Promise<DemoDialogWorldSnapshot> {
+    const [pendingDecisions, tasks] = await Promise.all([
+      this.guard.listRows<'pendingDecisions', PendingDecisionRow>(ctx, 'pendingDecisions'),
+      this.guard.listRows<'kanbanTasks', KanbanTaskRow>(ctx, 'kanbanTasks'),
+    ]);
+    const doneTasks = tasks.filter((t) => t.status.toLowerCase() === 'done');
+    const latestDone = doneTasks.toSorted((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))[0];
+    return {
+      pendingApprovalCount: pendingDecisions.length,
+      pendingApprovalTitle: pendingDecisions[0]?.title,
+      doneCount: doneTasks.length,
+      latestDoneTaskTitle: latestDone?.title,
+    };
+  }
+
+  private async persistDemoApproval(
+    ctx: ScopedTenantContext,
+    profileName: string,
+    conversationKey: string,
+    approval: DemoDialogApprovalSpec,
+  ): Promise<void> {
+    const requestId = `demo-apr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const row: PendingDecisionRow = {
+      serverId: ctx.serverId,
+      requestId,
+      profileName,
+      sessionId: conversationKey,
+      kind: 'approval',
+      method: 'approvals.request',
+      title: approval.title,
+      summary: approval.summary,
+      payloadJson: JSON.stringify({
+        command: approval.command,
+        tool_name: approval.toolName,
+        risk: approval.risk,
+      }),
+      createdAt: Date.now(),
+    };
+    await this.guard.putRow(ctx, 'pendingDecisions', row);
   }
 
   // --- 1:1 Streaming Chat ---
@@ -143,21 +137,26 @@ export class DemoTransport {
     };
     await this.guard.putRow(ctx, 'messages', userRow);
 
-    // Simulated tool call
-    const toolName =
-      companion.personaSlug === 'atlas' ||
-      companion.personaSlug === 'factory-runner' ||
-      companion.personaSlug === 'factory-qa'
-        ? 'terminal'
-        : companion.personaSlug === 'lyra' || companion.personaSlug === 'factory-architect'
-          ? 'read_notes'
-          : 'memory_lookup';
-    const toolContext = `Checking ${companion.displayName}'s recent notes`;
-    callbacks.onToolStart?.(toolName, toolContext);
-    await this.delay(this.wordDelayMs * 2);
-    callbacks.onToolComplete?.(toolName, `Loaded context for ${companion.displayName}`);
+    const worldState = await this.buildWorldSnapshot(ctx);
+    const plan = demoDialogEngine.planReply({
+      serverId: ctx.serverId,
+      profileName: companion.profileName,
+      personaSlug: companion.personaSlug,
+      displayName: companion.displayName,
+      conversationKey,
+      userText,
+      isVoiceTurn: false,
+      worldState,
+    });
 
-    const replyText = buildPersonaReply(companion, userText);
+    // Simulated tool call (from FSM node if present, or light contextual lookup)
+    if (plan.toolCall) {
+      callbacks.onToolStart?.(plan.toolCall.toolName, plan.toolCall.context);
+      await this.delay(this.wordDelayMs * 2);
+      callbacks.onToolComplete?.(plan.toolCall.toolName, plan.toolCall.outputJson);
+    }
+
+    const replyText = plan.text;
     const tokens = replyText.split(/(\s+)/u);
     let accumulated = '';
     for (const token of tokens) {
@@ -178,6 +177,22 @@ export class DemoTransport {
       createdAt: Date.now(),
     };
     await this.guard.putRow(ctx, 'messages', assistantRow);
+
+    // Emit interactive Approval Card if the FSM node specifies one (or user asked to deploy/approve)
+    const approvalSpec: DemoDialogApprovalSpec | undefined =
+      plan.approval ??
+      (/\b(deploy|approve|publish)\b/i.test(userText) && !userText.trim().startsWith('/')
+        ? {
+            title: `${companion.displayName} action approval`,
+            summary: `Run requested operation for "${userText.trim().slice(0, 64)}"`,
+            command: `hermes run --profile ${companion.profileName} --confirm`,
+            toolName: 'terminal',
+            risk: 'medium',
+          }
+        : undefined);
+    if (approvalSpec) {
+      await this.persistDemoApproval(ctx, profileName, conversationKey, approvalSpec);
+    }
 
     // Update conversation preview & timestamp
     const existingConv = await this.db.conversations.get([
@@ -208,7 +223,9 @@ export class DemoTransport {
         };
     await this.guard.putRow(ctx, 'conversations', updatedConv);
 
-    callbacks.onMemoryUpdated?.(`${companion.displayName} updated memory & skills`);
+    callbacks.onMemoryUpdated?.(
+      plan.memoryNote ?? `${companion.displayName} updated memory & skills`,
+    );
     callbacks.onComplete?.(assistantRow);
     return assistantRow;
   }
@@ -227,6 +244,8 @@ export class DemoTransport {
     await this.guard.withTenantWrite(ctx, 'pendingDecisions', async () => {
       await this.db.pendingDecisions.delete([ctx.serverId, requestId]);
     });
+
+    demoDialogEngine.recordApprovalResolved(ctx.serverId, row.title ?? requestId);
 
     if (row.sessionId) {
       const outcomeText =
@@ -384,23 +403,38 @@ export class DemoTransport {
     });
 
     const responders = (mentioned.length > 0 ? mentioned : members).slice(0, 3);
-    const createdReplies: MessageRow[] = [];
-
-    for (let i = 0; i < responders.length; i += 1) {
-      const member = responders[i]!;
+    const roomInputs: DemoRoomMemberInput[] = responders.map((member) => {
       const comp =
         preset.companions.find((c) => c.profileName === member.profile) ?? preset.companions[0]!;
+      return {
+        profileName: comp.profileName,
+        personaSlug: comp.personaSlug,
+        displayName: comp.displayName,
+        memberId: member.member_id ?? comp.profileName,
+      };
+    });
+    const worldState = await this.buildWorldSnapshot(ctx);
+    const plannedTurns = demoDialogEngine.planRoomReplies({
+      serverId: ctx.serverId,
+      roomId: room.roomId ?? room.sessionKey,
+      userText,
+      responders: roomInputs,
+      worldState,
+    });
+    const createdReplies: MessageRow[] = [];
+
+    for (let i = 0; i < plannedTurns.length; i += 1) {
+      const turn = plannedTurns[i]!;
       await this.delay(this.wordDelayMs * 3);
-      const replyContent = buildPersonaReply(comp, userText);
       const msg: MessageRow = {
         serverId: ctx.serverId,
         profileName: room.profileName,
         conversationKey: room.sessionKey,
         rowId: `${room.sessionKey}-r-${Date.now()}-${i}`,
         role: 'assistant',
-        content: replyContent,
-        actorProfile: comp.profileName,
-        actorDisplayName: comp.displayName,
+        content: turn.text,
+        actorProfile: turn.profileName,
+        actorDisplayName: turn.displayName,
         createdAt: Date.now() + i,
       };
       await this.guard.putRow(ctx, 'messages', msg);
@@ -485,6 +519,9 @@ export class DemoTransport {
       updatedAt: Date.now(),
     };
     await this.guard.putRow(ctx, 'kanbanTasks', updated);
+    if (targetStatus === 'done') {
+      demoDialogEngine.recordKanbanDone(ctx.serverId, existing.title);
+    }
     return updated;
   }
 
@@ -626,7 +663,18 @@ export class DemoTransport {
     const comp =
       preset.companions.find((c) => c.profileName === profileName) ?? preset.companions[0]!;
     const now = Date.now();
-    const output = buildPersonaReply(comp, existing.prompt);
+    const worldState = await this.buildWorldSnapshot(ctx);
+    const output = demoDialogEngine.planReply({
+      serverId: ctx.serverId,
+      profileName: comp.profileName,
+      personaSlug: comp.personaSlug,
+      displayName: comp.displayName,
+      conversationKey: `cron-run-${jobId}`,
+      userText: existing.prompt,
+      isVoiceTurn: false,
+      worldState,
+    }).text;
+    demoDialogEngine.recordRoutineTriggered(ctx.serverId, existing.name);
     const sessionId = `cron-run-${jobId}-${now}`;
 
     await this.guard.putRow(ctx, 'cronJobs', {
