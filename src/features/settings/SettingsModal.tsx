@@ -48,6 +48,13 @@ import { tenantGuard } from '@/lib/db/tenant-guard';
 import type { SavedServerRow } from '@/lib/db/schema';
 import type { DemoServerId } from '@/lib/db/tenant-guard';
 import { fetchStatusAnonymously } from '@/lib/network/rest-client';
+import {
+  disableWebPushForServer,
+  enableWebPushForServer,
+  isWebPushSupported,
+  listWebPushPairings,
+  syncWebPushPreferences,
+} from '@/lib/notifications/web-push-manager';
 import { validateCustomHeaders } from '@/lib/protocol/address-parser';
 import { appLockService, type AppLockState, type AppLockTimeoutMs } from '@/lib/security/app-lock';
 import { credentialVault } from '@/lib/security/credential-vault';
@@ -212,6 +219,8 @@ export function SettingsModal({
   }>({ conversations: 0, messages: 0, blobs: 0 });
   const [resettingDemo, setResettingDemo] = useState(false);
   const [resettingCache, setResettingCache] = useState(false);
+  const [webPushPairedCount, setWebPushPairedCount] = useState(0);
+  const [webPushBusy, setWebPushBusy] = useState(false);
 
   // Per-server headers editor modal
   const [headersServer, setHeadersServer] = useState<SavedServerRow | null>(null);
@@ -242,6 +251,14 @@ export function SettingsModal({
   useEffect(() => {
     if (!open) return;
     // Counts go through TenantGuard so they describe the active server only.
+    const serverId = activeServer?.id;
+    const isDemo = activeServer?.isDemo ?? true;
+    if (serverId && !isDemo) {
+      void listWebPushPairings(serverId).then((pairings) => {
+        setWebPushPairedCount(pairings.length);
+      });
+    }
+
     const ctx = tenantGuard.getCurrentContext();
     if (!ctx) return;
     void Promise.all([
@@ -257,7 +274,7 @@ export function SettingsModal({
         });
       })
       .catch(() => undefined);
-  }, [open, activeServer?.id]);
+  }, [open, activeServer?.id, activeServer?.isDemo]);
 
   const handleOpenServerHeaders = async (srv: SavedServerRow) => {
     setHeadersServer(srv);
@@ -331,6 +348,48 @@ export function SettingsModal({
     }
   };
 
+  const updateNotificationPref = (patch: Partial<typeof prefs>) => {
+    updatePreferences(patch);
+    if (activeServer && !activeServer.isDemo && webPushPairedCount > 0) {
+      void syncWebPushPreferences(activeServer.id, { ...prefs, ...patch });
+    }
+  };
+
+  const handleToggleBackgroundPush = async () => {
+    if (!activeServer || activeServer.isDemo) return;
+    setWebPushBusy(true);
+    try {
+      if (webPushPairedCount > 0) {
+        await disableWebPushForServer(activeServer, false);
+        setWebPushPairedCount(0);
+        showToast({ title: 'Background Web Push disabled', variant: 'default' });
+      } else {
+        const res = await enableWebPushForServer(
+          activeServer,
+          companions.map((c) => c.profileName),
+          prefs,
+        );
+        if (res.ok) {
+          setWebPushPairedCount(res.profileCount);
+          updatePreferences({ notificationsEnabled: true });
+          showToast({
+            title: `Background Push paired (${res.profileCount} ${res.profileCount === 1 ? 'agent' : 'agents'})`,
+            description: res.partialError,
+            variant: 'success',
+          });
+        } else {
+          showToast({
+            title: 'Background Push unavailable',
+            description: res.message,
+            variant: 'warning',
+          });
+        }
+      }
+    } finally {
+      setWebPushBusy(false);
+    }
+  };
+
   const handleTestNotification = () => {
     if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       new Notification('Eidolon for Hermes', {
@@ -389,7 +448,15 @@ export function SettingsModal({
     setResettingCache(true);
     try {
       // Clears the active server's media only; other servers keep their cache.
-      const ctx = tenantGuard.getCurrentContext();
+      const serverId = activeServer?.id;
+    const isDemo = activeServer?.isDemo ?? true;
+    if (serverId && !isDemo) {
+      void listWebPushPairings(serverId).then((pairings) => {
+        setWebPushPairedCount(pairings.length);
+      });
+    }
+
+    const ctx = tenantGuard.getCurrentContext();
       if (ctx) {
         await tenantGuard.withTenantWrite(ctx, 'companionBlobs', async () => {
           await hermesDb.companionBlobs.where('serverId').equals(ctx.serverId).delete();
@@ -699,7 +766,7 @@ export function SettingsModal({
                     <Switch
                       label="Notify on approvals"
                       checked={prefs.notifyApprovals}
-                      onCheckedChange={(checked) => updatePreferences({ notifyApprovals: checked })}
+                      onCheckedChange={(checked) => updateNotificationPref({ notifyApprovals: checked })}
                     />
                   </label>
                   <label className="flex items-center justify-between gap-2 text-xs text-[var(--muse-text-secondary)]">
@@ -707,7 +774,7 @@ export function SettingsModal({
                     <Switch
                       label="Notify on replies"
                       checked={prefs.notifyReplies}
-                      onCheckedChange={(checked) => updatePreferences({ notifyReplies: checked })}
+                      onCheckedChange={(checked) => updateNotificationPref({ notifyReplies: checked })}
                     />
                   </label>
                   <label className="flex items-center justify-between gap-2 text-xs text-[var(--muse-text-secondary)]">
@@ -715,7 +782,7 @@ export function SettingsModal({
                     <Switch
                       label="Notify on scheduled routines"
                       checked={prefs.notifyRoutines}
-                      onCheckedChange={(checked) => updatePreferences({ notifyRoutines: checked })}
+                      onCheckedChange={(checked) => updateNotificationPref({ notifyRoutines: checked })}
                     />
                   </label>
                   <label className="flex items-center justify-between gap-2 text-xs text-[var(--muse-text-secondary)]">
@@ -724,7 +791,7 @@ export function SettingsModal({
                       label="Quiet while active in tab"
                       checked={prefs.notifyQuietOnDesktop}
                       onCheckedChange={(checked) =>
-                        updatePreferences({ notifyQuietOnDesktop: checked })
+                        updateNotificationPref({ notifyQuietOnDesktop: checked })
                       }
                     />
                   </label>
@@ -733,10 +800,36 @@ export function SettingsModal({
                     <Switch
                       label="Notify on subagent updates"
                       checked={prefs.notifySubagents}
-                      onCheckedChange={(checked) => updatePreferences({ notifySubagents: checked })}
+                      onCheckedChange={(checked) => updateNotificationPref({ notifySubagents: checked })}
                     />
                   </label>
                 </div>
+                {activeServer && !activeServer.isDemo && isWebPushSupported() ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--muse-radius-md)] border border-[var(--muse-border)] bg-[var(--muse-bg)]/60 px-3 py-2">
+                    <div className="text-xs">
+                      <div className="font-medium text-[var(--muse-text-primary)]">
+                        Background Web Push (Closed-Tab Alerts)
+                      </div>
+                      <div className="text-[11px] text-[var(--muse-text-muted)]">
+                        {webPushPairedCount > 0
+                          ? `Paired with E2EE relay (${webPushPairedCount} ${webPushPairedCount === 1 ? 'agent' : 'agents'})`
+                          : 'Receive E2EE alerts even when this tab is closed'}
+                      </div>
+                    </div>
+                    <Button
+                      variant={webPushPairedCount > 0 ? 'outline' : 'secondary'}
+                      size="sm"
+                      disabled={webPushBusy}
+                      onClick={() => void handleToggleBackgroundPush()}
+                    >
+                      {webPushBusy
+                        ? 'Updating…'
+                        : webPushPairedCount > 0
+                          ? 'Disable Push'
+                          : 'Enable Background Push'}
+                    </Button>
+                  </div>
+                ) : null}
                 <div className="flex justify-end">
                   <Button variant="outline" size="sm" onClick={handleTestNotification}>
                     Test Notification

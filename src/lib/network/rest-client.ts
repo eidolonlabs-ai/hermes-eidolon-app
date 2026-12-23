@@ -1423,6 +1423,55 @@ export class HermesRestClient {
     }
     return `data:${mimeType};base64,${btoa(binary)}`;
   }
+
+  async fetchPushSetupProfiles(server: ServerConnectionTarget): Promise<string[]> {
+    try {
+      const data = await this.requestJson<{ profiles?: string[] }>(
+        server,
+        '/api/plugins/hermes-mobile-app-connector/setup',
+        { method: 'GET' },
+      );
+      return Array.isArray(data.profiles)
+        ? data.profiles.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+        : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async pairPushNotifications(
+    server: ServerConnectionTarget,
+    profile: string | undefined,
+    relayUrl: string,
+  ): Promise<{
+    install_key: string;
+    install_id: string;
+    preview_key: string;
+    relay_url?: string;
+  }> {
+    const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
+    return this.requestJson(
+      server,
+      `/api/plugins/hermes-mobile-app-connector/pair${query}`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ relay_url: relayUrl.replace(/\/+$/, '') }),
+      },
+    );
+  }
+
+  async unpairPushNotifications(
+    server: ServerConnectionTarget,
+    profile: string | undefined,
+  ): Promise<boolean> {
+    const query = profile ? `?profile=${encodeURIComponent(profile)}` : '';
+    const response = await this.withValidBearerRetry(
+      server,
+      `/api/plugins/hermes-mobile-app-connector/pair${query}`,
+      { method: 'DELETE' },
+    );
+    return response.ok || response.status === 404;
+  }
 }
 
 export const hermesRestClient = new HermesRestClient();

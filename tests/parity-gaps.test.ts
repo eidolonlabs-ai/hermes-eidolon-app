@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { JsonObject, JsonValue, RoomEventDto } from '../src/lib/protocol/dtos';
+import { decryptSealedPushPreview } from '../src/lib/notifications/push-preview-decryptor';
+import { toRelayPreferences } from '../src/lib/notifications/web-push-manager';
 import { parseDeepLink } from '../src/lib/utils/deep-link';
 import { shouldFireBrowserNotification } from '../src/store/attention-store';
 import { DEFAULT_PREFERENCES } from '../src/store/preferences-store';
@@ -169,5 +171,65 @@ describe('browser notification category gating', () => {
         false,
       ),
     ).toBe(false);
+  });
+});
+
+describe('E2EE Web Push preview decryption & relay preference mapping', () => {
+  it('decrypts a hermes-preview-v1 AES-256-GCM envelope and rejects wrong install_id AAD', async () => {
+    const rawKey = crypto.getRandomValues(new Uint8Array(32));
+    const nonce = crypto.getRandomValues(new Uint8Array(12));
+    const installId = 'a'.repeat(64);
+    const payload = JSON.stringify({
+      title: 'Atlas needs approval',
+      body: 'zfs snapshot tank/media',
+      thread_id: 'thread-1',
+    });
+
+    const key = await crypto.subtle.importKey('raw', rawKey, { name: 'AES-GCM' }, false, [
+      'encrypt',
+    ]);
+    const aad = new TextEncoder().encode(`hermes-preview-v1:${installId}`);
+    const ciphertextAndTag = new Uint8Array(
+      await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv: nonce, additionalData: aad, tagLength: 128 },
+        key,
+        new TextEncoder().encode(payload),
+      ),
+    );
+    const combined = new Uint8Array(nonce.length + ciphertextAndTag.length);
+    combined.set(nonce, 0);
+    combined.set(ciphertextAndTag, nonce.length);
+
+    const keyB64 = btoa(String.fromCharCode(...rawKey));
+    const sealedB64 = btoa(String.fromCharCode(...combined));
+
+    const decrypted = await decryptSealedPushPreview(sealedB64, keyB64, installId);
+    expect(decrypted).toEqual({
+      title: 'Atlas needs approval',
+      body: 'zfs snapshot tank/media',
+      thread_id: 'thread-1',
+    });
+
+    // Wrong installId AAD must fail authentication and return null.
+    const tampered = await decryptSealedPushPreview(sealedB64, keyB64, 'b'.repeat(64));
+    expect(tampered).toBeNull();
+  });
+
+  it('maps Web notification prefs to relay DevicePreferences', () => {
+    expect(
+      toRelayPreferences({
+        notifyApprovals: true,
+        notifyReplies: false,
+        notifyRoutines: true,
+        notifyQuietOnDesktop: true,
+        notifySubagents: true,
+      }),
+    ).toEqual({
+      approvals: true,
+      replies: false,
+      deliveries: true,
+      desktop_messages: false,
+      subagents: true,
+    });
   });
 });
