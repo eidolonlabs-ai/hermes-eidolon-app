@@ -188,7 +188,7 @@ export function RoomConversationView({
 
   const activeMemberLabel = driverStatus?.member_activity
     .filter((a) => a.status && a.status !== 'idle')
-    .map((a) => (a.tool ? `${a.member_id ?? 'Companion'} (${a.tool})` : a.member_id ?? 'Companion'))
+    .map((a) => (a.tool ? `${a.member_id ?? 'Agent'} (${a.tool})` : a.member_id ?? 'Agent'))
     .join(', ');
 
   return (
@@ -245,7 +245,7 @@ export function RoomConversationView({
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void stopRoom(roomId)}>
               <StopCircle className="h-4 w-4" aria-hidden="true" />
-              Stop Companions
+              Stop Agents
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem destructive onSelect={() => setDisbandOpen(true)}>
@@ -349,8 +349,8 @@ export function RoomConversationView({
               readString(action['summary']) ??
               readString(approval?.['description']) ??
               (actionKind === 'approval'
-                ? 'A companion needs your approval'
-                : 'A companion could not finish its turn');
+                ? 'An agent needs your approval'
+                : 'An agent could not finish its turn');
             const actionDetail =
               readString(approval?.['command']) ??
               readString(action['detail']) ??
@@ -423,7 +423,7 @@ export function RoomConversationView({
           {driverStatus?.blocked && pendingActions.length === 0 && (
             <div className="flex items-center justify-between gap-3 rounded-[var(--muse-radius-card)] border border-[var(--brand-violet-500)]/40 bg-[var(--muse-surface)] px-4 py-3">
               <span className="text-xs text-[var(--muse-text-secondary)]">
-                Companions paused at the discussion round limit.
+                Agents paused at the discussion round limit.
               </span>
               <Button variant="primary" size="sm" onClick={() => void continueRoom(roomId)}>
                 <Play className="h-3.5 w-3.5" aria-hidden="true" />
@@ -436,7 +436,7 @@ export function RoomConversationView({
           {isWorking && (
             <div className="inline-flex w-fit items-center gap-2 rounded-full border border-[var(--brand-violet-500)]/35 bg-[var(--brand-violet-600)]/15 px-3.5 py-1.5 text-xs font-medium text-[var(--brand-violet-200)]">
               <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--brand-violet-500)]" />
-              <span>{activeMemberLabel ? `${activeMemberLabel} thinking...` : 'Companions are discussing...'}</span>
+              <span>{activeMemberLabel ? `${activeMemberLabel} thinking...` : 'Agents are discussing...'}</span>
             </div>
           )}
 
@@ -486,7 +486,7 @@ export function RoomConversationView({
               <Button
                 variant="danger"
                 size="icon"
-                aria-label="Stop companions"
+                aria-label="Stop agents"
                 onClick={() => void stopRoom(roomId)}
               >
                 <Square className="h-4 w-4 fill-current" aria-hidden="true" />

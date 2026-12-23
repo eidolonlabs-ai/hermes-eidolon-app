@@ -36,7 +36,7 @@ import { CompanionProfileView, ModelPickerModal } from '@/features/companions';
 import { MediaLibraryView } from '@/features/library';
 import { DemoServerPickerModal, OnboardingScreen } from '@/features/onboarding';
 import { CreateRoomModal, RoomConversationView } from '@/features/rooms';
-import { GlobalSearchView } from '@/features/search';
+import { CommandPaletteModal, GlobalSearchView } from '@/features/search';
 import { SettingsModal } from '@/features/settings';
 import { AmbientVoiceOverlay } from '@/features/voice';
 import { WorkHubView } from '@/features/work';
@@ -139,6 +139,7 @@ export function MuseShellLayout() {
     () => peekLaunchDeepLink()?.kind === 'approvals',
   );
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [createRoomOpen, setCreateRoomOpen] = useState(false);
   const [demoPickerOpen, setDemoPickerOpen] = useState(false);
   const [addServerOpen, setAddServerOpen] = useState(false);
@@ -173,6 +174,23 @@ export function MuseShellLayout() {
     setVoiceProfileName(profileName);
     void openAmbientVoice();
   }, []);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K (Quick Switcher), Cmd/Ctrl+Shift+V (Ambient Voice).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key === 'k' && !e.shiftKey) {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      } else if (key === 'v' && e.shiftKey) {
+        e.preventDefault();
+        handleOpenVoice();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleOpenVoice]);
 
   const handleVoiceSendTranscript = useCallback(
     (transcript: string) => {
@@ -372,7 +390,7 @@ export function MuseShellLayout() {
           Select a conversation
         </h2>
         <p className="mb-6 max-w-sm text-sm text-[var(--muse-text-secondary)]">
-          Pick a companion or recent thread from the list, or start a multi-agent Group Room.
+          Pick an agent or recent thread from the list, or start a multi-agent Group Room.
         </p>
         <div className="flex flex-wrap items-center justify-center gap-2.5">
           {companions[0] ? (
@@ -535,7 +553,7 @@ export function MuseShellLayout() {
             <>
               {/* Context Column (full-width on mobile when no detail; 360px column on md+) */}
               <section
-                aria-label="Chats and companions"
+                aria-label="Chats and agents"
                 className={cn(
                   'h-full overflow-y-auto border-r border-[var(--muse-border)] bg-[var(--muse-bg)]',
                   isMobileDetailActive
@@ -596,17 +614,17 @@ export function MuseShellLayout() {
           {/* Docked Right Inspector Drawer on Expanded Desktop (>= 1280px) */}
           {inspectorProfileName && isDesktopXl ? (
             <aside
-              aria-label="Companion profile inspector"
+              aria-label="Agent profile inspector"
               className="flex h-full w-[380px] shrink-0 flex-col border-l border-[var(--muse-border)] bg-[var(--muse-surface)]"
             >
               <div className="flex items-center justify-between border-b border-[var(--muse-border)] px-4 py-2">
                 <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muse-text-muted)]">
-                  Companion Profile
+                  Agent Profile
                 </span>
                 <Button
                   variant="ghost"
                   size="icon"
-                  aria-label="Close companion profile"
+                  aria-label="Close agent profile"
                   onClick={() => setInspectorProfileName(null)}
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
@@ -758,6 +776,21 @@ export function MuseShellLayout() {
       <AmbientVoiceOverlay
         profileName={voiceProfileName}
         onSendTranscript={handleVoiceSendTranscript}
+      />
+
+      <CommandPaletteModal
+        open={commandPaletteOpen}
+        onOpenChange={setCommandPaletteOpen}
+        onSelectAgent={(profile) => handleOpenChat(profile)}
+        onSelectRoom={(roomId) => handleOpenRoom(roomId)}
+        onNavigateTab={(tab, workSubtab) => {
+          if (workSubtab) setWorkInitialTab(workSubtab);
+          setActiveTab(tab);
+        }}
+        onOpenCreateRoom={() => setCreateRoomOpen(true)}
+        onOpenVoice={() => handleOpenVoice()}
+        onOpenAttention={() => setAttentionOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
     </div>
   );

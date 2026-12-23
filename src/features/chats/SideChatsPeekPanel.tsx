@@ -142,7 +142,7 @@ export function SideChatsPeekPanel({
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search threads..."
-                aria-label="Search companion chats"
+                aria-label="Search agent chats"
                 className="min-h-11 w-full rounded-[var(--muse-radius-md)] border border-[var(--muse-border)] bg-[var(--muse-card)] pl-9 pr-3 text-sm text-[var(--muse-text-primary)] placeholder:text-[var(--muse-text-muted)] focus:border-[var(--brand-violet-500)] focus:outline-none"
               />
             </div>

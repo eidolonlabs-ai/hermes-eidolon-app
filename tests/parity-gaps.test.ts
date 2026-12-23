@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { JsonObject, JsonValue, RoomEventDto } from '../src/lib/protocol/dtos';
 import { parseDeepLink } from '../src/lib/utils/deep-link';
+import { shouldFireBrowserNotification } from '../src/store/attention-store';
+import { DEFAULT_PREFERENCES } from '../src/store/preferences-store';
 import { $roomEventsById, pullRoomLog } from '../src/store/rooms-store';
 
 function roomEvent(seq: number, eventId = `e${seq}`): RoomEventDto {
@@ -105,5 +107,67 @@ describe('launch deep links', () => {
   it('caps the prompt length', () => {
     const link = parseDeepLink(`?action=ask&prompt=${'a'.repeat(10_000)}`);
     expect(link?.kind === 'ask' ? link.prompt?.length : 0).toBe(4_000);
+  });
+
+  it('parses PWA share_target payloads and deduplicates repeated URLs', () => {
+    expect(
+      parseDeepLink('?action=share&title=Note&text=Check%20this&url=https://example.com'),
+    ).toEqual({
+      kind: 'ask',
+      prompt: 'Note\nCheck this\nhttps://example.com',
+    });
+    expect(
+      parseDeepLink('?action=share&text=See%20https://example.com&url=https://example.com'),
+    ).toEqual({
+      kind: 'ask',
+      prompt: 'See https://example.com',
+    });
+  });
+});
+
+describe('browser notification category gating', () => {
+  const enabledPrefs = {
+    ...DEFAULT_PREFERENCES,
+    notificationsEnabled: true,
+    notifyReplies: true,
+    notifyApprovals: true,
+    notifyRoutines: true,
+    notifyQuietOnDesktop: true,
+    notifySubagents: false,
+  };
+
+  it('respects quiet-while-active-in-tab for replies and routines', () => {
+    expect(shouldFireBrowserNotification('reply', enabledPrefs, 'visible', true)).toBe(false);
+    expect(shouldFireBrowserNotification('routine', enabledPrefs, 'visible', true)).toBe(false);
+    expect(shouldFireBrowserNotification('reply', enabledPrefs, 'hidden', false)).toBe(true);
+    expect(shouldFireBrowserNotification('routine', enabledPrefs, 'hidden', false)).toBe(true);
+    expect(
+      shouldFireBrowserNotification(
+        'reply',
+        { ...enabledPrefs, notifyQuietOnDesktop: false },
+        'visible',
+        true,
+      ),
+    ).toBe(true);
+  });
+
+  it('gates subagent updates and master toggle cleanly', () => {
+    expect(shouldFireBrowserNotification('subagent', enabledPrefs, 'hidden', false)).toBe(false);
+    expect(
+      shouldFireBrowserNotification(
+        'subagent',
+        { ...enabledPrefs, notifySubagents: true },
+        'hidden',
+        false,
+      ),
+    ).toBe(true);
+    expect(
+      shouldFireBrowserNotification(
+        'approval',
+        { ...enabledPrefs, notificationsEnabled: false },
+        'hidden',
+        false,
+      ),
+    ).toBe(false);
   });
 });

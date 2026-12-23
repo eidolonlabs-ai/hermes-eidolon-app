@@ -265,14 +265,14 @@ export function RoutineBuilderModal({
         <DialogHeader>
           <DialogTitle>{editingJob ? 'Edit Routine' : 'New Scheduled Routine'}</DialogTitle>
           <DialogDescription>
-            Schedule recurring or one-shot companion runs with automatic inbox deliveries.
+            Schedule recurring or one-shot agent runs with automatic inbox deliveries.
           </DialogDescription>
         </DialogHeader>
 
         {/* Companion Picker */}
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs font-medium text-[var(--muse-text-secondary)]">
-            <span>Companion</span>
+            <span>Agent</span>
             <select
               value={profileName}
               disabled={Boolean(editingJob)}

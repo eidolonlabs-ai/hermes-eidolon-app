@@ -276,7 +276,7 @@ export class DemoTransport {
       profileName: ownerProfile,
       sessionKey: roomId,
       title: name.trim() || 'New Room',
-      preview: `${members.length} companions joined`,
+      preview: `${members.length} agents joined`,
       source: 'room',
       isRoom: true,
       roomId,
@@ -412,7 +412,7 @@ export class DemoTransport {
     if (lastReply) {
       await this.guard.putRow(ctx, 'conversations', {
         ...room,
-        preview: `${lastReply.actorDisplayName ?? 'Companion'}: ${lastReply.content.slice(0, 90)}`,
+        preview: `${lastReply.actorDisplayName ?? 'Agent'}: ${lastReply.content.slice(0, 90)}`,
         updatedAt: Date.now(),
       });
     }

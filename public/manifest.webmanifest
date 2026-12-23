@@ -1,7 +1,7 @@
 {
   "name": "Eidolon for Hermes",
   "short_name": "Eidolon",
-  "description": "Companion web app for self-hosted Hermes Agent servers",
+  "description": "Web app for your personal team of self-hosted Hermes AI agents",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -21,11 +21,20 @@
       "purpose": "any maskable"
     }
   ],
+  "share_target": {
+    "action": "/?action=share",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  },
   "shortcuts": [
     {
       "name": "Ask",
       "short_name": "Ask",
-      "description": "Open your companion's chat",
+      "description": "Open your agent's chat",
       "url": "/?action=ask",
       "icons": [
         {

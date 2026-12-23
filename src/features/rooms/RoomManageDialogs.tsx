@@ -135,7 +135,7 @@ export function EditRoomMembersDialog({
         <DialogHeader>
           <DialogTitle>Edit Room Members</DialogTitle>
           <DialogDescription>
-            Choose 2 to 6 companions ({selected.length} of 6 selected).
+            Choose 2 to 6 agents ({selected.length} of 6 selected).
           </DialogDescription>
         </DialogHeader>
 
@@ -248,7 +248,7 @@ export function DisbandRoomDialog({
           <DialogTitle>Delete Room?</DialogTitle>
           <DialogDescription>
             Disbanding &ldquo;{room.name}&rdquo; permanently removes this group room and its
-            transcript. Individual companions&apos; memories are not deleted.
+            transcript. Individual agents&apos; memories are not deleted.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

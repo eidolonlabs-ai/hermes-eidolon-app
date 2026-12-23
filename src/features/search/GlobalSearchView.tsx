@@ -268,7 +268,7 @@ export function GlobalSearchView({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search companions, conversations, files, and links…"
+            placeholder="Search agents, conversations, files, and links…"
             aria-label="Global search"
             className="min-h-12 w-full rounded-full border border-[var(--muse-border)] bg-[var(--muse-card)] pl-12 pr-12 text-base text-[var(--muse-text-primary)] placeholder:text-[var(--muse-text-muted)] focus-visible:outline-2 focus-visible:outline-[var(--brand-violet-500)]"
           />
@@ -404,7 +404,7 @@ export function GlobalSearchView({
             {matchingCompanions.length > 0 ? (
               <section className="space-y-2.5">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--muse-text-muted)]">
-                  Companions ({matchingCompanions.length})
+                  Agents ({matchingCompanions.length})
                 </h2>
                 <div className="grid gap-2.5 sm:grid-cols-2">
                   {matchingCompanions.map((comp) => (

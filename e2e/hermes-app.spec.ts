@@ -52,8 +52,8 @@ test.describe('Eidolon for Hermes — Desktop E2E', () => {
     await launchHomeOpsDemo(page);
 
     // Verify Companion Carousel & Unified Recent Feed
-    const chatsContext = page.getByRole('region', { name: 'Chats and companions' });
-    await expect(chatsContext.getByRole('heading', { name: 'Companions' })).toBeVisible();
+    const chatsContext = page.getByRole('region', { name: 'Chats and agents' });
+    await expect(chatsContext.getByRole('heading', { name: 'Your Team' })).toBeVisible();
     await expect(chatsContext.getByText('Hermes', { exact: true }).first()).toBeVisible();
     await expect(chatsContext.getByText('Atlas', { exact: true }).first()).toBeVisible();
     await expect(chatsContext.getByText('Lyra', { exact: true }).first()).toBeVisible();
@@ -88,7 +88,7 @@ test.describe('Eidolon for Hermes — Desktop E2E', () => {
 
     // c) Companion Profile -> SOUL.md editor, CompanionMindModal (Memories/Skills/Curator), CompanionUsageModal
     await chatPane.getByRole('button', { name: /Hermes/i }).first().click();
-    const inspector = page.getByRole('complementary', { name: 'Companion profile inspector' });
+    const inspector = page.getByRole('complementary', { name: 'Agent profile inspector' });
     await expect(inspector).toBeVisible();
     await expect(inspector.getByRole('heading', { name: 'Hermes' })).toBeVisible();
 
@@ -125,7 +125,7 @@ test.describe('Eidolon for Hermes — Desktop E2E', () => {
     await expect(usageDialog).toHaveCount(0);
 
     // Close inspector so workspace has full width
-    await inspector.getByRole('button', { name: 'Close companion profile' }).click();
+    await inspector.getByRole('button', { name: 'Close agent profile' }).click();
     await expect(inspector).toHaveCount(0);
 
     // d) Multi-Agent Room: open Weekend Homelab Upgrade room, send a message, verify multi-companion reply

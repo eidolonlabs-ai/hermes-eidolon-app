@@ -570,12 +570,12 @@ export function MediaLibraryView({ onGoToChat }: MediaLibraryViewProps) {
             </div>
 
             <select
-              aria-label="Filter library by companion"
+              aria-label="Filter library by agent"
               value={companionFilter}
               onChange={(e) => setCompanionFilter(e.target.value)}
               className="min-h-11 rounded-full border border-[var(--muse-border)] bg-[var(--muse-card)] px-4 text-sm text-[var(--muse-text-primary)]"
             >
-              <option value="all">All Companions</option>
+              <option value="all">All Agents</option>
               {companions.map((c) => (
                 <option key={c.profileName} value={c.profileName}>
                   {c.displayName}

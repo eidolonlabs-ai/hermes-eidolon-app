@@ -87,7 +87,7 @@ function AccessDenyReasonDialog({
         <DialogHeader>
           <DialogTitle>Deny Access Request</DialogTitle>
           <DialogDescription>
-            Optionally tell your companion why you denied &ldquo;{title}&rdquo; so it can pick a
+            Optionally tell your agent why you denied &ldquo;{title}&rdquo; so it can pick a
             safer alternative.
           </DialogDescription>
         </DialogHeader>

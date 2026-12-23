@@ -21,6 +21,10 @@ export function parseDeepLink(search: string): AppDeepLink | null {
       const prompt = params.get('prompt')?.trim().slice(0, MAX_PROMPT_LENGTH);
       return prompt ? { kind: 'ask', prompt } : { kind: 'ask' };
     }
+    case 'share': {
+      const prompt = buildSharedPrompt(params);
+      return prompt ? { kind: 'ask', prompt } : { kind: 'ask' };
+    }
     case 'voice':
       return { kind: 'voice' };
     case 'approvals':
@@ -29,6 +33,18 @@ export function parseDeepLink(search: string): AppDeepLink | null {
     default:
       return null;
   }
+}
+
+function buildSharedPrompt(params: URLSearchParams): string | undefined {
+  const title = params.get('title')?.trim() ?? '';
+  const text = params.get('text')?.trim() ?? '';
+  const url = params.get('url')?.trim() ?? '';
+  const parts: string[] = [];
+  if (title) parts.push(title);
+  if (text && text !== title) parts.push(text);
+  if (url && !text.includes(url) && !title.includes(url)) parts.push(url);
+  const combined = parts.join('\n').trim().slice(0, MAX_PROMPT_LENGTH);
+  return combined || undefined;
 }
 
 let launchLink: AppDeepLink | null | undefined;
@@ -45,6 +61,9 @@ function readLaunchLink(): AppDeepLink | null {
     const url = new URL(window.location.href);
     url.searchParams.delete('action');
     url.searchParams.delete('prompt');
+    url.searchParams.delete('title');
+    url.searchParams.delete('text');
+    url.searchParams.delete('url');
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   }
   return launchLink;

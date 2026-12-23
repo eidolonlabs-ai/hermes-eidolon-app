@@ -8,6 +8,7 @@ import {
   Copy,
   FileText,
   RefreshCw,
+  Share2,
   Square,
   Volume2,
   Wrench,
@@ -415,6 +416,27 @@ export function TranscriptMessageList({
                         </>
                       )}
                     </button>
+
+                    {typeof navigator !== 'undefined' && typeof navigator.share === 'function' ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator
+                            .share({
+                              title: companion?.displayName ?? profileName,
+                              text: msg.content,
+                            })
+                            .catch(() => {
+                              // User cancelled the native share sheet.
+                            });
+                        }}
+                        aria-label="Share message"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-2.5 text-xs text-[var(--muse-text-muted)] hover:bg-[var(--muse-card)] hover:text-[var(--muse-text-primary)] cursor-pointer"
+                      >
+                        <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        Share
+                      </button>
+                    ) : null}
 
                     {isLastAssistant && !streamingPhase && (
                       <button

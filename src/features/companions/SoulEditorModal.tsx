@@ -94,7 +94,7 @@ export function SoulEditorModal({
             <span>SOUL.md — {displayName ?? profileName}</span>
           </DialogTitle>
           <DialogDescription>
-            Core identity, tone, and principles for this companion. Changes take effect on the next
+            Core identity, tone, and principles for this agent. Changes take effect on the next
             session to preserve active prompt caches.
           </DialogDescription>
         </DialogHeader>
@@ -119,7 +119,7 @@ export function SoulEditorModal({
             onChange={(e) => setContent(e.target.value)}
             spellCheck={false}
             aria-label="SOUL.md editor"
-            placeholder="# Companion Name&#10;&#10;Describe this companion's voice, principles, and boundaries..."
+            placeholder="# Agent Name&#10;&#10;Describe this agent's role, voice, principles, and boundaries..."
             className="min-h-[320px] w-full resize-y rounded-[var(--muse-radius-md)] border border-[var(--muse-border)] bg-[var(--muse-bg)] p-4 font-mono text-sm leading-relaxed text-[var(--muse-text-primary)] placeholder:text-[var(--muse-text-muted)] focus-visible:outline-2 focus-visible:outline-[var(--brand-violet-500)]"
           />
         )}

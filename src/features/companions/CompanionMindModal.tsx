@@ -208,7 +208,7 @@ export function CompanionMindModal({
       memoryItems
         .filter((m) => m.source === 'memory')
         .map((m) => `- **${m.title}:** ${m.body}`)
-        .join('\n') || '# MEMORY.md\n(No companion notes recorded yet)',
+        .join('\n') || '# MEMORY.md\n(No agent notes recorded yet)',
     [memoryItems],
   );
 
@@ -428,7 +428,7 @@ export function CompanionMindModal({
             {loading ? (
               <div className="flex min-h-[240px] items-center justify-center gap-2 text-sm text-[var(--muse-text-secondary)]">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Loading companion mind…</span>
+                <span>Loading agent mind…</span>
               </div>
             ) : (
               <>
@@ -490,10 +490,10 @@ export function CompanionMindModal({
                         )}
                       </section>
 
-                      <section aria-label="Companion Notes">
+                      <section aria-label="Agent Notes">
                         <h3 className="mb-2.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--muse-text-secondary)]">
                           <span className="h-2.5 w-2.5 rounded-full bg-[var(--brand-violet-500)]" />
-                          <span>Companion Notes ({companionNotesMemories.length})</span>
+                          <span>Agent Notes ({companionNotesMemories.length})</span>
                         </h3>
                         {companionNotesMemories.length > 0 ? (
                           <div className="space-y-2.5">
@@ -501,7 +501,7 @@ export function CompanionMindModal({
                           </div>
                         ) : (
                           <p className="text-xs text-[var(--muse-text-muted)]">
-                            No companion notes in this filter.
+                            No agent notes in this filter.
                           </p>
                         )}
                       </section>

@@ -250,7 +250,7 @@ export function DirectChatView({
           <Button
             variant="ghost"
             size="icon"
-            aria-label="Companion chats"
+            aria-label="Agent chats"
             onClick={() => setPeekOpen(true)}
           >
             <MessageSquare className="h-5 w-5" aria-hidden="true" />

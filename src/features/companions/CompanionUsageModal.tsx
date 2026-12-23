@@ -247,12 +247,12 @@ export function CompanionUsageModal({
           </div>
 
           <select
-            aria-label="Filter by companion"
+            aria-label="Filter by agent"
             value={profileFilter}
             onChange={(e) => setProfileFilter(e.target.value)}
             className="min-h-11 rounded-full border border-[var(--muse-border)] bg-[var(--muse-card)] px-4 text-sm text-[var(--muse-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--brand-violet-500)]"
           >
-            <option value="all">All Companions</option>
+            <option value="all">All Agents</option>
             {companions.map((c) => (
               <option key={c.profileName} value={c.profileName}>
                 {c.displayName} (@{c.profileName})

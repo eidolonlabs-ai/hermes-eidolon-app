@@ -101,20 +101,50 @@ export async function markAllAttentionRead(): Promise<void> {
   }
 }
 
-// --- Browser notifications (replies and approvals while the tab is hidden) ---
+// --- Browser notifications (replies, approvals, routines, and subagents) ---
 
-function canNotify(): boolean {
-  return (
-    typeof Notification !== 'undefined' &&
-    typeof document !== 'undefined' &&
-    document.visibilityState === 'hidden' &&
-    Notification.permission === 'granted' &&
-    $preferences.get().notificationsEnabled
-  );
+export type NotificationCategory = 'reply' | 'approval' | 'routine' | 'subagent';
+
+export function shouldFireBrowserNotification(
+  category: NotificationCategory,
+  prefs: Pick<
+    import('./preferences-store').UserPreferences,
+    | 'notificationsEnabled'
+    | 'notifyReplies'
+    | 'notifyApprovals'
+    | 'notifyRoutines'
+    | 'notifyQuietOnDesktop'
+    | 'notifySubagents'
+  >,
+  visibilityState: DocumentVisibilityState,
+  hasFocus: boolean,
+): boolean {
+  if (!prefs.notificationsEnabled) return false;
+  const isActiveInTab = visibilityState === 'visible' && hasFocus;
+  if (category === 'approval') {
+    if (!prefs.notifyApprovals) return false;
+    return !isActiveInTab;
+  }
+  if (isActiveInTab && prefs.notifyQuietOnDesktop) return false;
+  switch (category) {
+    case 'reply':
+      return prefs.notifyReplies;
+    case 'routine':
+      return prefs.notifyRoutines;
+    case 'subagent':
+      return prefs.notifySubagents;
+  }
+}
+
+function canNotify(category: NotificationCategory): boolean {
+  if (typeof Notification === 'undefined' || typeof document === 'undefined') return false;
+  if (Notification.permission !== 'granted') return false;
+  const hasFocus = typeof document.hasFocus === 'function' ? document.hasFocus() : false;
+  return shouldFireBrowserNotification(category, $preferences.get(), document.visibilityState, hasFocus);
 }
 
 function companionLabel(profileName: string | undefined): string {
-  if (!profileName) return 'Your companion';
+  if (!profileName) return 'Your agent';
   return $companions.get().find((c) => c.profileName === profileName)?.displayName ?? profileName;
 }
 
@@ -129,16 +159,21 @@ function notify(title: string, body: string, tag: string): void {
 }
 
 onTurnFinished((profileName, sessionKey) => {
-  if (!canNotify() || !$preferences.get().notifyReplies) return;
+  const isSubagent =
+    sessionKey.startsWith('subagent:') || sessionKey.includes(':subagent:');
+  const category: NotificationCategory = isSubagent ? 'subagent' : 'reply';
+  if (!canNotify(category)) return;
   const conversation = $conversations
     .get()
     .find((c) => c.profileName === profileName && c.sessionKey === sessionKey);
   notify(
-    `${companionLabel(profileName)} replied`,
+    isSubagent
+      ? `${companionLabel(profileName)} subagent finished`
+      : `${companionLabel(profileName)} replied`,
     $preferences.get().showMessagePreviews && conversation?.title
       ? conversation.title
       : 'Open Eidolon to read the reply.',
-    `reply:${profileName}:${sessionKey}`,
+    `${category}:${profileName}:${sessionKey}`,
   );
 });
 
@@ -151,13 +186,41 @@ $pendingDecisions.listen((decisions) => {
   for (const decision of decisions) {
     if (announcedDecisions.has(decision.request_id)) continue;
     announcedDecisions.add(decision.request_id);
-    if (!canNotify() || !$preferences.get().notifyApprovals) continue;
+    if (!canNotify('approval')) continue;
     notify(
       decision.kind === 'clarify'
         ? `${companionLabel(decision.profile)} has a question`
         : `${companionLabel(decision.profile)} needs your approval`,
       decision.title ?? 'Open Eidolon to respond.',
       `decision:${decision.request_id}`,
+    );
+  }
+});
+
+let inboxInitialized = false;
+const announcedInbox = new Set<string>();
+$inboxItems.listen((items) => {
+  if (!inboxInitialized) {
+    inboxInitialized = true;
+    for (const item of items) {
+      announcedInbox.add(item.itemId);
+    }
+    return;
+  }
+  const live = new Set(items.map((i) => i.itemId));
+  for (const id of announcedInbox) {
+    if (!live.has(id)) announcedInbox.delete(id);
+  }
+  for (const item of items) {
+    if (announcedInbox.has(item.itemId)) continue;
+    announcedInbox.add(item.itemId);
+    if (!item.unread || !canNotify('routine')) continue;
+    notify(
+      `${companionLabel(item.profileName)} routine finished`,
+      $preferences.get().showMessagePreviews && item.jobName
+        ? item.jobName
+        : 'Open Work → Inbox to review the delivery.',
+      `routine:${item.itemId}`,
     );
   }
 });

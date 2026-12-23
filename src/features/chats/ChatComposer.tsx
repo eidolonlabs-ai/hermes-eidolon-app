@@ -74,8 +74,8 @@ const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   { command: '/reset', description: 'Clear current conversation context', category: 'Session' },
   { command: '/model', description: 'Inspect or switch the active model', category: 'Model' },
   { command: '/reasoning', description: 'Adjust thinking effort level', category: 'Model' },
-  { command: '/memory', description: 'Review or update companion memories', category: 'Memory' },
-  { command: '/skills', description: 'List or inspect companion skills', category: 'Memory' },
+  { command: '/memory', description: 'Review or update agent memories', category: 'Memory' },
+  { command: '/skills', description: 'List or inspect agent skills', category: 'Memory' },
   { command: '/status', description: 'Show session and server status', category: 'System' },
   { command: '/help', description: 'List available slash commands', category: 'System' },
 ];
@@ -120,7 +120,7 @@ export function ChatComposer({
   profileName,
   sessionKey,
   isStreaming,
-  placeholder = 'Message your companion...',
+  placeholder = 'Message your agent...',
   onOpenVoice,
   onSlashCommand,
 }: ChatComposerProps) {

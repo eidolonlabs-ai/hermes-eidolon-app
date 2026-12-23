@@ -169,7 +169,7 @@ export function CompanionProfileView({
     try {
       const dataUrl = await resizeImageToJpegDataUrl(file);
       await uploadCompanionAvatar(resolvedProfile, dataUrl);
-      showToast({ title: 'Companion photo updated', variant: 'success' });
+      showToast({ title: 'Agent photo updated', variant: 'success' });
     } catch (err: unknown) {
       showToast({
         title: 'Photo upload failed',
@@ -182,7 +182,7 @@ export function CompanionProfileView({
   const handleRemoveAvatar = async () => {
     try {
       await removeCompanionAvatar(resolvedProfile);
-      showToast({ title: 'Companion photo removed', variant: 'default' });
+      showToast({ title: 'Agent photo removed', variant: 'default' });
     } catch (err: unknown) {
       showToast({
         title: 'Could not remove photo',
@@ -201,7 +201,7 @@ export function CompanionProfileView({
     setSavingDesc(true);
     try {
       await saveCompanionDescription(resolvedProfile, descDraft);
-      showToast({ title: 'Companion vibe updated', variant: 'success' });
+      showToast({ title: 'Agent role updated', variant: 'success' });
       setEditDescOpen(false);
     } catch (err: unknown) {
       showToast({
@@ -247,7 +247,7 @@ export function CompanionProfileView({
         type="file"
         accept="image/*"
         className="sr-only"
-        aria-label="Upload companion photo"
+        aria-label="Upload agent photo"
         onChange={(e) => void handleAvatarFileChange(e)}
       />
 
@@ -273,7 +273,7 @@ export function CompanionProfileView({
                 <Button
                   variant="pill"
                   size="icon"
-                  aria-label="Companion options"
+                  aria-label="Agent options"
                   className="bg-black/45 text-white backdrop-blur-md hover:bg-black/65"
                 >
                   <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
@@ -417,7 +417,7 @@ export function CompanionProfileView({
 
           {/* Settings Card */}
           <section
-            aria-label="Companion settings"
+            aria-label="Agent settings"
             className="divide-y divide-[var(--muse-border)] overflow-hidden rounded-[var(--muse-radius-card)] border border-[var(--muse-border)] bg-[var(--muse-card)]"
           >
             <button
@@ -525,7 +525,7 @@ export function CompanionProfileView({
             {aboutExpanded ? (
               <p className="mt-2 text-sm leading-relaxed text-[var(--muse-text-secondary)]">
                 {companion?.description?.trim() ||
-                  'No description set yet. Tap Edit Vibe to describe this companion’s role and tone.'}
+                  'No description set yet. Tap Edit Role to describe this agent’s role and tone.'}
               </p>
             ) : null}
           </section>
@@ -696,16 +696,16 @@ export function CompanionProfileView({
       <Dialog open={editDescOpen} onOpenChange={setEditDescOpen}>
         <DialogContent size="sm">
           <DialogHeader>
-            <DialogTitle>Edit Companion Vibe</DialogTitle>
+            <DialogTitle>Edit Agent Role</DialogTitle>
             <DialogDescription>
-              Short tagline shown on {displayName}’s profile and companion cards.
+              Short tagline shown on {displayName}’s profile and agent cards.
             </DialogDescription>
           </DialogHeader>
           <textarea
             value={descDraft}
             onChange={(e) => setDescDraft(e.target.value)}
             rows={3}
-            aria-label="Companion description"
+            aria-label="Agent description"
             placeholder="Personal Chief of Staff & Home Ops"
             className="w-full rounded-[var(--muse-radius-md)] border border-[var(--muse-border)] bg-[var(--muse-bg)] p-3 text-sm text-[var(--muse-text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--brand-violet-500)]"
           />

@@ -1,5 +1,6 @@
 import { useStore } from '@nanostores/react';
 import {
+  Activity,
   BarChart3,
   Bell,
   Check,
@@ -46,6 +47,7 @@ import { hermesDb } from '@/lib/db/database';
 import { tenantGuard } from '@/lib/db/tenant-guard';
 import type { SavedServerRow } from '@/lib/db/schema';
 import type { DemoServerId } from '@/lib/db/tenant-guard';
+import { fetchStatusAnonymously } from '@/lib/network/rest-client';
 import { validateCustomHeaders } from '@/lib/protocol/address-parser';
 import { appLockService, type AppLockState, type AppLockTimeoutMs } from '@/lib/security/app-lock';
 import { credentialVault } from '@/lib/security/credential-vault';
@@ -104,6 +106,17 @@ export function SettingsModal({
   const savedServers = useStore($savedServers);
   const connectionState = useStore($connectionState);
   const [reconnecting, setReconnecting] = useState(false);
+  const [testingServerId, setTestingServerId] = useState<string | null>(null);
+  const [lastProbeResult, setLastProbeResult] = useState<{
+    readonly serverId: string;
+    readonly ok: boolean;
+    readonly latencyMs: number;
+    readonly version?: string;
+    readonly transport: string;
+    readonly tls: string;
+    readonly tofu: string;
+    readonly error?: string;
+  } | null>(null);
 
   const activeStatus: { kind: StatusKind; label: string } = activeServer?.isDemo
     ? { kind: 'active', label: 'Demo' }
@@ -129,6 +142,59 @@ export function SettingsModal({
       });
     } finally {
       setReconnecting(false);
+    }
+  };
+
+  const handleTestConnection = async (srv: SavedServerRow) => {
+    setTestingServerId(srv.id);
+    const startedAt = performance.now();
+    try {
+      const creds = await credentialVault.loadCredentials(srv.id);
+      const status = await fetchStatusAnonymously(srv.baseUrl, {
+        customHeaders: creds?.customHeaders,
+        useRelay: srv.useRelay,
+      });
+      const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+      const isHttps = srv.baseUrl.toLowerCase().startsWith('https://');
+      const tofu =
+        srv.pinnedInstallId && status.install_id
+          ? srv.pinnedInstallId === status.install_id
+            ? 'Verified (TOFU match)'
+            : 'Mismatch detected'
+          : 'Unpinned';
+      setLastProbeResult({
+        serverId: srv.id,
+        ok: true,
+        latencyMs,
+        version: status.version,
+        transport: srv.useRelay ? 'Local Relay' : 'Direct Browser',
+        tls: isHttps ? 'HTTPS (TLS)' : 'Cleartext HTTP',
+        tofu,
+      });
+      showToast({
+        title: `Connection OK (${latencyMs} ms)`,
+        description: status.version ? `Hermes Agent ${status.version}` : srv.baseUrl,
+        variant: 'success',
+      });
+    } catch (err: unknown) {
+      const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
+      const msg = err instanceof Error ? err.message : 'Server probe failed.';
+      setLastProbeResult({
+        serverId: srv.id,
+        ok: false,
+        latencyMs,
+        transport: srv.useRelay ? 'Local Relay' : 'Direct Browser',
+        tls: srv.baseUrl.toLowerCase().startsWith('https://') ? 'HTTPS (TLS)' : 'Cleartext HTTP',
+        tofu: srv.pinnedInstallId ? 'Pinned' : 'Unpinned',
+        error: msg,
+      });
+      showToast({
+        title: 'Connection test failed',
+        description: msg,
+        variant: 'danger',
+      });
+    } finally {
+      setTestingServerId(null);
     }
   };
   const companions = useStore($companions);
@@ -376,7 +442,7 @@ export function SettingsModal({
               ) : null}
             </div>
             <p className="text-xs text-[var(--muse-text-secondary)]">
-              Explore all 4 interactive offline Demo Worlds or connect directly to your own
+              Explore all 5 interactive offline Demo Worlds or connect directly to your own
               self-hosted Hermes Agent server.
             </p>
             <div className="flex flex-wrap gap-2">
@@ -468,11 +534,34 @@ export function SettingsModal({
                       </div>
                       {!srv.isDemo && srv.lastSeenVersion ? (
                         <div className="text-xs text-[var(--muse-text-muted)]">
-                          Hermes Agent {srv.lastSeenVersion}
+                          Hermes Agent {srv.lastSeenVersion} ·{' '}
+                          {srv.useRelay ? 'Local Relay' : 'Direct'} · {srv.authType}
+                        </div>
+                      ) : null}
+                      {lastProbeResult?.serverId === srv.id ? (
+                        <div
+                          className={cn(
+                            'mt-1.5 rounded-[var(--muse-radius-sm)] border px-2.5 py-1.5 text-[11px] font-mono',
+                            lastProbeResult.ok
+                              ? 'border-[var(--status-green-500)]/40 bg-[var(--status-green-500)]/10 text-[var(--muse-text-primary)]'
+                              : 'border-[var(--status-red-500)]/40 bg-[var(--status-red-500)]/10 text-[var(--status-red-500)]',
+                          )}
+                        >
+                          {lastProbeResult.ok ? (
+                            <span>
+                              OK · {lastProbeResult.latencyMs} ms · {lastProbeResult.transport} ·{' '}
+                              {lastProbeResult.tls} · {lastProbeResult.tofu}
+                              {lastProbeResult.version ? ` · v${lastProbeResult.version}` : ''}
+                            </span>
+                          ) : (
+                            <span>
+                              Failed ({lastProbeResult.latencyMs} ms): {lastProbeResult.error}
+                            </span>
+                          )}
                         </div>
                       ) : null}
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {!isActive ? (
                         <Button
                           variant="secondary"
@@ -480,6 +569,17 @@ export function SettingsModal({
                           onClick={() => void activateServer(srv.id)}
                         >
                           Switch
+                        </Button>
+                      ) : null}
+                      {!srv.isDemo ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={testingServerId === srv.id}
+                          onClick={() => void handleTestConnection(srv)}
+                        >
+                          <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{testingServerId === srv.id ? 'Testing…' : 'Test'}</span>
                         </Button>
                       ) : null}
                       {isActive && !srv.isDemo ? (
@@ -592,28 +692,56 @@ export function SettingsModal({
                 />
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pl-6">
-                <div className="flex flex-wrap gap-4">
-                  <label className="flex items-center gap-2 text-xs text-[var(--muse-text-secondary)]">
-                    <Switch
-                      label="Notify on replies"
-                      checked={prefs.notifyReplies}
-                      onCheckedChange={(checked) => updatePreferences({ notifyReplies: checked })}
-                    />
-                    <span>Replies</span>
-                  </label>
-                  <label className="flex items-center gap-2 text-xs text-[var(--muse-text-secondary)]">
+              <div className="space-y-3 pl-6">
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <label className="flex items-center justify-between gap-2 text-xs text-[var(--muse-text-secondary)]">
+                    <span>Approvals &amp; questions</span>
                     <Switch
                       label="Notify on approvals"
                       checked={prefs.notifyApprovals}
                       onCheckedChange={(checked) => updatePreferences({ notifyApprovals: checked })}
                     />
-                    <span>Approvals</span>
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs text-[var(--muse-text-secondary)]">
+                    <span>Agent replies</span>
+                    <Switch
+                      label="Notify on replies"
+                      checked={prefs.notifyReplies}
+                      onCheckedChange={(checked) => updatePreferences({ notifyReplies: checked })}
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs text-[var(--muse-text-secondary)]">
+                    <span>Scheduled routines</span>
+                    <Switch
+                      label="Notify on scheduled routines"
+                      checked={prefs.notifyRoutines}
+                      onCheckedChange={(checked) => updatePreferences({ notifyRoutines: checked })}
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs text-[var(--muse-text-secondary)]">
+                    <span>Quiet while active in tab</span>
+                    <Switch
+                      label="Quiet while active in tab"
+                      checked={prefs.notifyQuietOnDesktop}
+                      onCheckedChange={(checked) =>
+                        updatePreferences({ notifyQuietOnDesktop: checked })
+                      }
+                    />
+                  </label>
+                  <label className="flex items-center justify-between gap-2 text-xs text-[var(--muse-text-secondary)]">
+                    <span>Subagent updates</span>
+                    <Switch
+                      label="Notify on subagent updates"
+                      checked={prefs.notifySubagents}
+                      onCheckedChange={(checked) => updatePreferences({ notifySubagents: checked })}
+                    />
                   </label>
                 </div>
-                <Button variant="outline" size="sm" onClick={handleTestNotification}>
-                  Test Notification
-                </Button>
+                <div className="flex justify-end">
+                  <Button variant="outline" size="sm" onClick={handleTestNotification}>
+                    Test Notification
+                  </Button>
+                </div>
               </div>
             </div>
 
@@ -877,9 +1005,9 @@ export function SettingsModal({
                 />
               </div>
               <div className="flex items-center justify-between py-2">
-                <span className="text-sm">Animate Companion Presence</span>
+                <span className="text-sm">Animate Agent Presence</span>
                 <Switch
-                  label="Animate Companion Presence"
+                  label="Animate Agent Presence"
                   checked={prefs.animateCompanionPresence}
                   onCheckedChange={(checked) =>
                     updatePreferences({ animateCompanionPresence: checked })
@@ -1057,7 +1185,7 @@ export function SettingsModal({
             {/* Default & Per-Companion Voice Pickers with Preview */}
             <div className="space-y-2.5">
               <div className="text-xs font-medium text-[var(--muse-text-secondary)]">
-                Companion Voices
+                Agent Voices
               </div>
               {[
                 { profileName: 'default', displayName: 'Default Voice' },
@@ -1119,12 +1247,32 @@ export function SettingsModal({
               </Button>
             </div>
 
-            <div className="flex items-center justify-between border-t border-[var(--muse-border)] pt-3 text-xs text-[var(--muse-text-muted)]">
-              <span className="inline-flex items-center gap-1.5">
-                <Info className="h-3.5 w-3.5" aria-hidden="true" />
-                Eidolon for Hermes Web
-              </span>
-              <span className="font-mono tabular-nums">v1.0.0 · hermes-gateway-v1</span>
+            <div className="space-y-2 border-t border-[var(--muse-border)] pt-3 text-xs text-[var(--muse-text-muted)]">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 font-medium text-[var(--muse-text-secondary)]">
+                  <Info className="h-3.5 w-3.5" aria-hidden="true" />
+                  About &amp; Diagnostics
+                </span>
+                <span className="font-mono tabular-nums">v1.0.0 · hermes-gateway-v1</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px] sm:grid-cols-3">
+                <span>
+                  Transport:{' '}
+                  {activeServer?.isDemo
+                    ? 'Offline Demo'
+                    : activeServer?.useRelay
+                      ? 'Local Relay'
+                      : 'Direct Web'}
+                </span>
+                <span>Socket: {activeStatus.label}</span>
+                <span>
+                  Voice STT:{' '}
+                  {typeof window !== 'undefined' &&
+                  ('SpeechRecognition' in window || 'webkitSpeechRecognition' in window)
+                    ? 'Available'
+                    : 'Unavailable'}
+                </span>
+              </div>
             </div>
           </section>
         </DialogContent>

@@ -116,7 +116,7 @@ export function SchedulesView({ onOpenChat }: SchedulesViewProps) {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-[var(--muse-text-secondary)]">
-          Recurring briefings and automated companion jobs.
+          Recurring briefings and automated agent jobs.
         </p>
         <Button
           variant="primary"

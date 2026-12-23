@@ -210,7 +210,7 @@ export function KanbanCardDetailDrawer({
                   size="sm"
                 />
                 <select
-                  aria-label="Reassign companion"
+                  aria-label="Reassign agent"
                   value={task.assignee ?? ''}
                   onChange={(e) => void handleAssigneeChange(e.target.value)}
                   className="min-h-11 min-w-0 flex-1 rounded-[var(--muse-radius-md)] border border-[var(--muse-border)] bg-[var(--muse-card)] px-2.5 text-sm text-[var(--muse-text-primary)]"

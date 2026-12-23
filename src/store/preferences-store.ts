@@ -37,6 +37,9 @@ export interface UserPreferences {
   readonly notificationsEnabled: boolean;
   readonly notifyReplies: boolean;
   readonly notifyApprovals: boolean;
+  readonly notifyRoutines: boolean;
+  readonly notifyQuietOnDesktop: boolean;
+  readonly notifySubagents: boolean;
   readonly favoriteModels: readonly string[];
 }
 
@@ -77,6 +80,9 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   notificationsEnabled: false,
   notifyReplies: true,
   notifyApprovals: true,
+  notifyRoutines: true,
+  notifyQuietOnDesktop: true,
+  notifySubagents: false,
   favoriteModels: [],
 };
 

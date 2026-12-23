@@ -30,7 +30,7 @@ export function RoutineInboxView({ onOpenSession }: RoutineInboxViewProps) {
           Routine Inbox is Clear
         </h3>
         <p className="mt-1 max-w-sm text-sm text-[var(--muse-text-secondary)]">
-          Scheduled briefings and automated deliveries will appear here when your companions finish
+          Scheduled briefings and automated deliveries will appear here when your agents finish
           a run.
         </p>
       </div>

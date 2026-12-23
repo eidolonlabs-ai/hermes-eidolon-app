@@ -270,7 +270,7 @@ export function ConnectorsModal({
 
                 {mcpServers.length === 0 ? (
                   <div className="rounded-[var(--muse-radius-lg)] border border-dashed border-[var(--muse-border)] p-6 text-center text-sm text-[var(--muse-text-secondary)]">
-                    No MCP servers configured for this companion.
+                    No MCP servers configured for this agent.
                   </div>
                 ) : (
                   mcpServers.map((srv) => {

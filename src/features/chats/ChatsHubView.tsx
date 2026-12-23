@@ -178,10 +178,10 @@ export function ChatsHubView({
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold uppercase tracking-wider text-[var(--muse-text-secondary)]">
-              Companions
+              Your Team
             </h2>
             <Button variant="ghost" size="sm" onClick={() => setDirectoryOpen(true)}>
-              All Companions
+              All Agents
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
@@ -282,7 +282,7 @@ export function ChatsHubView({
 
           {recentFeed.length === 0 ? (
             <div className="rounded-[var(--muse-radius-card)] border border-[var(--muse-border)] bg-[var(--muse-surface)] p-6 text-center text-sm text-[var(--muse-text-secondary)]">
-              Tap any companion above to start chatting, or create a Multi-Agent Group Room.
+              Tap any agent above to start chatting, or create a Multi-Agent Group Room.
             </div>
           ) : (
             <div className="space-y-1.5">
@@ -445,9 +445,9 @@ export function ChatsHubView({
       <Dialog open={directoryOpen} onOpenChange={setDirectoryOpen}>
         <DialogContent size="lg">
           <DialogHeader>
-            <DialogTitle>All Companions</DialogTitle>
+            <DialogTitle>All Agents</DialogTitle>
             <DialogDescription>
-              Jump directly into any companion&apos;s Main Chat, Voice Chat, or Profile &amp; Mind.
+              Jump directly into any agent&apos;s Main Chat, Voice Chat, or Profile &amp; Mind.
             </DialogDescription>
           </DialogHeader>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

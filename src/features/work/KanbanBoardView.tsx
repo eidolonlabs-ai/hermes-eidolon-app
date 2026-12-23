@@ -388,7 +388,7 @@ export function KanbanBoardView({ onOpenChat }: KanbanBoardViewProps) {
           </select>
 
           <select
-            aria-label="Filter by companion assignee"
+            aria-label="Filter by agent assignee"
             value={assigneeFilter}
             onChange={(e) => setAssigneeFilter(e.target.value)}
             className="min-h-11 rounded-full border border-[var(--muse-border)] bg-[var(--muse-card)] px-4 text-sm text-[var(--muse-text-primary)]"

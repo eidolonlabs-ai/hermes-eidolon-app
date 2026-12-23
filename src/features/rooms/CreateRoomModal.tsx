@@ -92,8 +92,8 @@ export function CreateRoomModal({ open, onOpenChange, onCreated }: CreateRoomMod
             New Group Chat
           </DialogTitle>
           <DialogDescription>
-            Bring 2 to 6 companions together in one shared room. Mention everyone with{' '}
-            <code className="font-mono">@all</code> or address a specific companion by handle.
+            Bring 2 to 6 agents together in one shared room. Mention everyone with{' '}
+            <code className="font-mono">@all</code> or address a specific agent by handle.
           </DialogDescription>
         </DialogHeader>
 
@@ -122,7 +122,7 @@ export function CreateRoomModal({ open, onOpenChange, onCreated }: CreateRoomMod
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-[var(--muse-text-secondary)]">
-                Companions
+                Agents
               </span>
               <span className="text-xs font-medium text-[var(--muse-text-muted)] tabular-nums">
                 {selected.length} of {MAX_MEMBERS}
