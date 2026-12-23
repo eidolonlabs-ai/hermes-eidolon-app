@@ -532,12 +532,16 @@ export class HermesRestClient {
       headers,
       body: JSON.stringify({ provider, username, password, next: '' }),
     });
-    const data = (await response.json().catch(() => ({ ok: false }))) as LoginResponse;
+    const data = (await response.json().catch(() => ({ ok: false }))) as LoginResponse & {
+      detail?: string;
+    };
     if (!response.ok || !data.ok) {
-      throw new HttpStatusError(
-        response.status,
-        data.error ?? `Password login failed (HTTP ${response.status})`,
-      );
+      const serverDetail = data.detail ?? data.error;
+      const message =
+        response.status === 404 && serverDetail?.toLowerCase().includes('unknown provider')
+          ? 'This server does not have password sign-in enabled. Use Browser SSO or a Session Token instead.'
+          : (serverDetail ?? `Password login failed (HTTP ${response.status})`);
+      throw new HttpStatusError(response.status, message);
     }
     return data;
   }
@@ -1455,6 +1459,7 @@ export class HermesRestClient {
       `/api/plugins/hermes-mobile-app-connector/pair${query}`,
       {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ relay_url: relayUrl.replace(/\/+$/, '') }),
       },
     );

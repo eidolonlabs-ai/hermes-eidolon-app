@@ -8,7 +8,7 @@
  */
 
 import type { SavedServerRow } from '@/lib/db/schema';
-import { hermesRestClient } from '@/lib/network/rest-client';
+import { HttpStatusError, hermesRestClient } from '@/lib/network/rest-client';
 import type { UserPreferences } from '@/store/preferences-store';
 
 export const DEFAULT_PUSH_RELAY_URL = 'https://hermes.eidolonlabs.ai/push';
@@ -259,7 +259,12 @@ export async function enableWebPushForServer(
         });
         pairedCount += 1;
       } catch (err: unknown) {
-        lastError = err instanceof Error ? err.message : 'Push pairing failed.';
+        if (err instanceof HttpStatusError && err.status === 404) {
+          lastError =
+            'This Hermes server does not have the hermes-mobile-app-connector plugin enabled (Hermes >= 0.23.6).';
+        } else {
+          lastError = err instanceof Error ? err.message : 'Push pairing failed.';
+        }
       }
     }
 

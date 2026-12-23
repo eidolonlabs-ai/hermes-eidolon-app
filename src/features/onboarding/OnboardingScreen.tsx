@@ -79,6 +79,7 @@ export function OnboardingScreen({
     authorizeUrl: string;
     normalizedUrl: string;
   } | null>(null);
+  const [activePkceUrl, setActivePkceUrl] = useState<string | null>(null);
 
   const pkceAbortRef = useRef<AbortController | null>(null);
 
@@ -190,13 +191,27 @@ export function OnboardingScreen({
       return;
     }
 
+    // Open the popup synchronously inside the click gesture so browsers do not
+    // silently block it after async awaits.
+    const popup = window.open('about:blank', '_blank');
+
     setSubmitting(true);
     try {
       const session = await createPkceSession();
 
       if (relayCaps.pkceLoopback) {
         const started = await startRelayPkceFlow(parsed.url, session);
-        window.open(started.authorizeUrl, '_blank', 'noopener,noreferrer');
+        setActivePkceUrl(started.authorizeUrl);
+        setPendingPkce({
+          session,
+          authorizeUrl: started.authorizeUrl,
+          normalizedUrl: parsed.url,
+        });
+        if (popup && !popup.closed) {
+          popup.location.href = started.authorizeUrl;
+        } else {
+          window.open(started.authorizeUrl, '_blank', 'noopener,noreferrer');
+        }
 
         pkceAbortRef.current?.abort();
         const controller = new AbortController();
@@ -213,12 +228,20 @@ export function OnboardingScreen({
           authorizeUrl,
           normalizedUrl: parsed.url,
         });
-        window.open(authorizeUrl, '_blank', 'noopener,noreferrer');
+        if (popup && !popup.closed) {
+          popup.location.href = authorizeUrl;
+        } else {
+          window.open(authorizeUrl, '_blank', 'noopener,noreferrer');
+        }
         setPkcePasteOpen(true);
       }
     } catch (err) {
+      if (popup && !popup.closed && popup.location.href === 'about:blank') {
+        popup.close();
+      }
       setAuthError(err instanceof Error ? err.message : 'Browser sign-in failed.');
     } finally {
+      setActivePkceUrl(null);
       setSubmitting(false);
     }
   };
@@ -542,8 +565,42 @@ export function OnboardingScreen({
                     ) : (
                       <Globe className="h-4 w-4" aria-hidden="true" />
                     )}
-                    Sign in with Browser (SSO)
+                    {submitting && activePkceUrl ? 'Waiting for Browser Sign-In…' : 'Sign in with Browser (SSO)'}
                   </Button>
+                  {submitting && activePkceUrl ? (
+                    <div className="space-y-2 rounded-[var(--muse-radius-md)] border border-[var(--muse-border)] bg-[var(--muse-card)] p-3 text-xs">
+                      <p className="text-[var(--muse-text-secondary)]">
+                        Finish signing in on the opened browser tab. If your browser blocked the
+                        popup, open it manually below:
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <a
+                          href={activePkceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-9 items-center justify-center rounded-[var(--muse-radius-sm)] bg-[var(--brand-violet-600)] px-3 font-medium text-white hover:opacity-90"
+                        >
+                          Open Sign-In Page
+                        </a>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setPkcePasteOpen(true)}
+                        >
+                          Paste Callback URL
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => pkceAbortRef.current?.abort()}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
                   <p className="text-center text-xs text-[var(--muse-text-muted)]">
                     {relayCaps.pkceLoopback
                       ? 'Local relay loopback detected — 1-click automatic callback.'
