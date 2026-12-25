@@ -84,27 +84,27 @@
   --muse-border: #344256;
 }
 
-/* Light Canvas — Mist Chalk (default light) */
+/* Light Canvas — Mist Chalk (default light, low-glare overcast slate) */
 [data-theme="light"],
 [data-theme="light"][data-canvas="warm-paper"] {
   color-scheme: light;
 
-  --muse-bg: #f5f7fa;
-  --muse-surface: #ffffff;
-  --muse-card: #ebf0f5;
-  --muse-pill: rgba(223, 231, 240, 0.94);
-  --muse-pill-solid: #dfe7f0;
-  --muse-border: #d7e0ea;
+  --muse-bg: #e9eef4;
+  --muse-surface: #f2f5f9;
+  --muse-card: #dde5ee;
+  --muse-pill: rgba(209, 220, 232, 0.94);
+  --muse-pill-solid: #d1dce8;
+  --muse-border: #c2d0df;
 
-  --muse-text-primary: #141b24;
-  --muse-text-secondary: #55657a;
-  --muse-text-muted: #55657a;
-  --stone-50: #141b24;
+  --muse-text-primary: #131b26;
+  --muse-text-secondary: #435368;
+  --muse-text-muted: #4b5d73;
+  --stone-50: #131b26;
   --stone-200: #222d3d;
-  --stone-400: #55657a;
-  --stone-500: #55657a;
-  --stone-700: #cbd5e1;
-  --stone-900: #f5f7fa;
+  --stone-400: #435368;
+  --stone-500: #4b5d73;
+  --stone-700: #b8c7d8;
+  --stone-900: #e9eef4;
 
   --brand-violet-200: #3b5175;
   --brand-violet-500: #4a628a;
