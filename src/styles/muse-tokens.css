@@ -5,41 +5,41 @@
 [data-theme="dark"][data-canvas="oled"] {
   color-scheme: dark;
 
-  /* Adaptive Canvas — OLED Black (default) */
+  /* Adaptive Canvas — OLED Black with cool mineral surfaces */
   --muse-bg: #000000;
-  --muse-surface: #141416;
-  --muse-card: #1c1c1e;
-  --muse-pill: rgba(34, 34, 37, 0.9);
-  --muse-pill-solid: #222225;
-  --muse-border: #2c2c2e;
+  --muse-surface: #11161e;
+  --muse-card: #161e29;
+  --muse-pill: rgba(30, 39, 53, 0.9);
+  --muse-pill-solid: #1e2735;
+  --muse-border: #263242;
 
-  /* Adaptive Text & Stone Scale (WCAG AA+ on dark canvases) */
-  --muse-text-primary: #fafaf9;
-  --muse-text-secondary: #a8a29e;
-  --muse-text-muted: #78716c;
-  --stone-50: #fafaf9;
-  --stone-200: #e7e5e4;
-  --stone-400: #a8a29e;
-  --stone-500: #9a948e;
-  --stone-700: #44403c;
-  --stone-900: #1c1917;
+  /* Adaptive Text & Cool Mineral Neutral Scale (WCAG AA+ on dark canvases) */
+  --muse-text-primary: #eef2f7;
+  --muse-text-secondary: #93a3b8;
+  --muse-text-muted: #7d8fa6;
+  --stone-50: #eef2f7;
+  --stone-200: #d7e0ea;
+  --stone-400: #93a3b8;
+  --stone-500: #7d8fa6;
+  --stone-700: #334155;
+  --stone-900: #141b24;
 
-  /* Brand Violet Scale */
-  --brand-violet-50: #f5f3ff;
-  --brand-violet-100: #ede9fe;
-  --brand-violet-200: #ddd6fe;
-  --brand-violet-500: #8b5cf6;
-  --brand-violet-600: #7c3aed;
-  --brand-violet-700: #6d28d9;
-  --brand-violet-900: #4c1d95;
+  /* Brand Nordic Slate-Indigo Scale */
+  --brand-violet-50: #f0f4f9;
+  --brand-violet-100: #e6eef8;
+  --brand-violet-200: #c5d5ea;
+  --brand-violet-500: #6d86b0;
+  --brand-violet-600: #3e5478;
+  --brand-violet-700: #324564;
+  --brand-violet-900: #1e2c42;
 
-  /* Accents & Semantic Status */
+  /* Accents & Semantic Status (Signal Amber & Ops Tangerine) */
   --accent-amber-500: #f59e0b;
   --accent-amber-600: #d97706;
   --accent-orange-400: #fb923c;
-  --accent-orange-600: #ea580c;
+  --accent-orange-600: #ea6a1f;
 
-  --status-green-500: #10b981;
+  --status-green-500: #34d399;
   --status-amber-500: #f59e0b;
   --status-red-500: #ef4444;
 
@@ -64,65 +64,65 @@
   --muse-transition-base: 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* Dark Canvas — Midnight */
+/* Dark Canvas — Deep Slate (Nordic Slate) */
 [data-theme="dark"][data-canvas="midnight"] {
-  --muse-bg: #07091a;
-  --muse-surface: #0f132b;
-  --muse-card: #161b38;
-  --muse-pill: rgba(31, 37, 73, 0.9);
-  --muse-pill-solid: #1f2549;
-  --muse-border: #28305a;
+  --muse-bg: #0e131a;
+  --muse-surface: #161e29;
+  --muse-card: #1e2836;
+  --muse-pill: rgba(37, 50, 68, 0.9);
+  --muse-pill-solid: #253244;
+  --muse-border: #2b384a;
 }
 
 /* Dark Canvas — Graphite */
 [data-theme="dark"][data-canvas="graphite"] {
-  --muse-bg: #121214;
-  --muse-surface: #1a1a1d;
-  --muse-card: #222226;
-  --muse-pill: rgba(42, 42, 47, 0.9);
-  --muse-pill-solid: #2a2a2f;
-  --muse-border: #35353b;
+  --muse-bg: #131820;
+  --muse-surface: #1b222d;
+  --muse-card: #222b38;
+  --muse-pill: rgba(42, 53, 69, 0.9);
+  --muse-pill-solid: #2a3545;
+  --muse-border: #344256;
 }
 
-/* Light Canvas — Warm Paper (default light) */
+/* Light Canvas — Mist Chalk (default light) */
 [data-theme="light"],
 [data-theme="light"][data-canvas="warm-paper"] {
   color-scheme: light;
 
-  --muse-bg: #fafaf9;
+  --muse-bg: #f5f7fa;
   --muse-surface: #ffffff;
-  --muse-card: #f3f2f0;
-  --muse-pill: rgba(234, 232, 228, 0.94);
-  --muse-pill-solid: #eae8e4;
-  --muse-border: #e2dfda;
+  --muse-card: #ebf0f5;
+  --muse-pill: rgba(223, 231, 240, 0.94);
+  --muse-pill-solid: #dfe7f0;
+  --muse-border: #d7e0ea;
 
-  --muse-text-primary: #1c1917;
-  --muse-text-secondary: #57534e;
-  --muse-text-muted: #78716c;
-  --stone-50: #1c1917;
-  --stone-200: #292524;
-  --stone-400: #57534e;
-  --stone-500: #57534e;
-  --stone-700: #d6d3d1;
-  --stone-900: #fafaf9;
+  --muse-text-primary: #141b24;
+  --muse-text-secondary: #55657a;
+  --muse-text-muted: #55657a;
+  --stone-50: #141b24;
+  --stone-200: #222d3d;
+  --stone-400: #55657a;
+  --stone-500: #55657a;
+  --stone-700: #cbd5e1;
+  --stone-900: #f5f7fa;
 
-  --brand-violet-200: #6d28d9;
-  --brand-violet-500: #7c3aed;
+  --brand-violet-200: #3b5175;
+  --brand-violet-500: #4a628a;
 
-  --accent-amber-500: #b45309;
+  --accent-amber-500: #a15507;
   --status-green-500: #15803d;
-  --status-amber-500: #b45309;
+  --status-amber-500: #a15507;
   --status-red-500: #dc2626;
 }
 
 /* Light Canvas — Pure White */
 [data-theme="light"][data-canvas="white"] {
   --muse-bg: #ffffff;
-  --muse-surface: #f8f8fa;
-  --muse-card: #f2f2f7;
-  --muse-pill: rgba(229, 229, 234, 0.94);
-  --muse-pill-solid: #e5e5ea;
-  --muse-border: #d8d8df;
+  --muse-surface: #f6f8fb;
+  --muse-card: #eff3f8;
+  --muse-pill: rgba(228, 235, 242, 0.94);
+  --muse-pill-solid: #e4ebf2;
+  --muse-border: #d2dce6;
 }
 
 /* 3 Selectable Font Stacks */
@@ -153,8 +153,8 @@
     --muse-text-primary: #ffffff;
     --muse-text-secondary: #d6d3d1;
     --muse-text-muted: #a8a29e;
-    --brand-violet-200: #f5f3ff;
-    --brand-violet-500: #a78bfa;
+    --brand-violet-200: #e6eef8;
+    --brand-violet-500: #9ab2d9;
     --accent-amber-500: #fbbf24;
     --status-green-500: #4ade80;
     --status-amber-500: #fbbf24;
@@ -169,8 +169,8 @@
     --muse-text-primary: #000000;
     --muse-text-secondary: #292524;
     --muse-text-muted: #44403c;
-    --brand-violet-200: #4c1d95;
-    --brand-violet-500: #5b21b6;
+    --brand-violet-200: #24354f;
+    --brand-violet-500: #2d405e;
     --accent-amber-500: #78350f;
     --status-green-500: #14532d;
     --status-amber-500: #78350f;

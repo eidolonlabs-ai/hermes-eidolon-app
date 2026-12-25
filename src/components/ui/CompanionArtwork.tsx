@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { cn } from '@/lib/utils/cn';
 
 const GRADIENT_PALETTES: readonly [string, string, string][] = [
-  ['#6d28d9', '#8b5cf6', '#312e81'],
+  ['#3e5478', '#6d86b0', '#1e2c42'],
   ['#1f4e79', '#3a7ca5', '#1e3a5f'],
   ['#a69a6b', '#8d7b4a', '#4f462d'],
   ['#b45309', '#f59e0b', '#78350f'],

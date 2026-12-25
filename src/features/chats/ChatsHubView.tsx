@@ -186,13 +186,13 @@ export function ChatsHubView({
             </Button>
           </div>
 
-          <div className="flex gap-3 overflow-x-auto pb-2">
+          <div className="flex gap-2.5 overflow-x-auto pb-1.5">
             {companions.map((comp) => {
               const isWorking = workingProfiles.has(comp.profileName);
               return (
                 <div
                   key={comp.profileName}
-                  className={`group relative h-[200px] w-[150px] shrink-0 overflow-hidden rounded-[var(--muse-radius-card)] border transition-all ${
+                  className={`group relative h-[112px] w-[104px] shrink-0 overflow-hidden rounded-[16px] border transition-all ${
                     comp.active
                       ? 'border-[var(--brand-violet-500)] ring-2 ring-[var(--brand-violet-500)]/30'
                       : 'border-[var(--muse-border)] hover:border-[var(--brand-violet-500)]/60'
@@ -212,36 +212,33 @@ export function ChatsHubView({
                     />
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/90 via-black/55 to-transparent"
+                      className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/88 via-black/50 to-transparent"
                     />
-                    {isWorking && (
-                      <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-medium text-[var(--status-green-500)] backdrop-blur-sm">
-                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--status-green-500)]" />
-                        Working
-                      </span>
-                    )}
-                    <div className="absolute inset-x-2.5 bottom-2.5 space-y-0.5">
-                      <div className="truncate text-sm font-semibold text-white">
+                    {isWorking ? (
+                      <span
+                        title="Working"
+                        className="absolute left-2 top-2 h-2 w-2 animate-pulse rounded-full bg-[var(--accent-amber-500)] ring-2 ring-black/60"
+                      />
+                    ) : comp.active ? (
+                      <span className="absolute left-2 top-2 h-2 w-2 rounded-full bg-[var(--status-green-500)] ring-2 ring-black/60" />
+                    ) : null}
+                    <div className="absolute inset-x-2 bottom-2">
+                      <div className="truncate text-xs font-semibold text-white">
                         {comp.displayName}
                       </div>
-                      {comp.description ? (
-                        <div className="line-clamp-2 text-[11px] leading-snug text-stone-300">
-                          {comp.description}
-                        </div>
-                      ) : null}
                     </div>
                   </button>
 
-                  {/* Companion Quick Menu */}
-                  <div className="absolute right-1 top-1">
+                  {/* Agent Quick Menu */}
+                  <div className="absolute right-0.5 top-0.5">
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <button
                           type="button"
                           aria-label={`${comp.displayName} actions`}
-                          className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm hover:bg-black/75 cursor-pointer"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-sm opacity-90 hover:opacity-100 hover:bg-black/75 cursor-pointer"
                         >
-                          <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                          <MoreHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">

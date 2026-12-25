@@ -42,7 +42,7 @@ type OrbVisualState = 'listening' | 'thinking' | 'speaking' | 'error' | 'idle';
 const ORB_COLOR_STYLES: Record<OrbVisualState, { ring: string; core: string; label: string }> = {
   listening: {
     ring: 'bg-[var(--brand-violet-500)]/25 border-[var(--brand-violet-500)]',
-    core: 'from-[#8b5cf6] via-[#7c3aed] to-[#4c1d95]',
+    core: 'from-[#6d86b0] via-[#4a628a] to-[#1e2c42]',
     label: 'Listening...',
   },
   thinking: {
