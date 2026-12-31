@@ -115,8 +115,8 @@ test.describe('Eidolon for Hermes — Desktop E2E', () => {
     await page.keyboard.press('Escape');
     await expect(mindDialog).toHaveCount(0);
 
-    // Open CompanionUsageModal via Companion options menu
-    await inspector.getByRole('button', { name: 'Companion options' }).click();
+    // Open CompanionUsageModal via Agent options menu
+    await inspector.getByRole('button', { name: 'Agent options' }).click();
     await page.getByRole('menuitem', { name: /Usage & Cost/i }).click();
     const usageDialog = page.getByRole('dialog');
     await expect(usageDialog).toBeVisible();

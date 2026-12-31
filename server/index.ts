@@ -146,6 +146,28 @@ async function handleStaticRequest(
   const rawUrl = req.url ?? '/';
   const pathname = rawUrl.split('?', 1)[0] ?? '/';
 
+  if (pathname === '/healthz') {
+    if (method !== 'GET' && method !== 'HEAD') {
+      res.writeHead(405, {
+        Allow: 'GET, HEAD',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end('Method Not Allowed');
+      return;
+    }
+    if (method === 'HEAD') {
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.end();
+      return;
+    }
+    sendJson(res, 200, { ok: true, service: 'hermes-eidolon-app' });
+    return;
+  }
+
   if (pathname.startsWith('/api/')) {
     sendJson(res, 404, { error: 'not_found', detail: 'Unknown API route' });
     return;
@@ -215,9 +237,19 @@ const isDirectEntry =
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirectEntry) {
-  void startRelayServer().catch((err: unknown) => {
-    const message = err instanceof Error ? err.message : String(err);
-    process.stderr.write(`Failed to start Hermes relay server: ${message}\n`);
-    process.exit(1);
-  });
+  void startRelayServer()
+    .then((instance) => {
+      const addr = instance.server.address();
+      if (addr && typeof addr === 'object') {
+        const displayHost = addr.address === '0.0.0.0' || addr.address === '::' ? '127.0.0.1' : addr.address;
+        process.stdout.write(
+          `Eidolon for Hermes listening on http://${displayHost}:${addr.port} (bound to ${addr.address})\n`,
+        );
+      }
+    })
+    .catch((err: unknown) => {
+      const message = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`Failed to start Hermes relay server: ${message}\n`);
+      process.exit(1);
+    });
 }

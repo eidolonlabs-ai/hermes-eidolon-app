@@ -178,6 +178,26 @@ describe('Hermes local relay & loopback PKCE server', () => {
     await closeHttpServer(upstreamServer);
   });
 
+  it('reports health on GET and HEAD /healthz', async () => {
+    const getRes = await httpRequest({
+      port: relayPort,
+      path: '/healthz',
+    });
+    expect(getRes.statusCode).toBe(200);
+    expect(JSON.parse(getRes.body)).toEqual({
+      ok: true,
+      service: 'hermes-eidolon-app',
+    });
+
+    const headRes = await httpRequest({
+      port: relayPort,
+      method: 'HEAD',
+      path: '/healthz',
+    });
+    expect(headRes.statusCode).toBe(200);
+    expect(headRes.body).toBe('');
+  });
+
   it('reports relay capabilities on GET /api/relay-capabilities', async () => {
     const res = await httpRequest({
       port: relayPort,
